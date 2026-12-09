@@ -28,8 +28,8 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/minigold92/rec2vault"
-Issues = "https://github.com/minigold92/rec2vault/issues"
+Repository = "https://github.com/minigold92/quietclerk"
+Issues = "https://github.com/minigold92/quietclerk/issues"
 
 [project.scripts]
 quietclerk = "quietclerk.cli:main"

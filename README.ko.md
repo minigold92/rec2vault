@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/minigold92/rec2vault/actions/workflows/test.yml"><img alt="tests" src="https://github.com/minigold92/rec2vault/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://github.com/minigold92/quietclerk/actions/workflows/test.yml"><img alt="tests" src="https://github.com/minigold92/quietclerk/actions/workflows/test.yml/badge.svg"></a>
   <img alt="macOS Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-1e1f1c?logo=apple&logoColor=white">
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-2f5bea?logo=python&logoColor=white">
   <img alt="한국어·영어 회의" src="https://img.shields.io/badge/meetings-Korean%20%7C%20English-cfead4">
@@ -161,7 +161,7 @@ Nano는 단어 목록을 받지 못합니다. 단어 목록은 2차 받아쓰기
 brew install uv ffmpeg
 codex login                       # 또는 claude 실행 후 /login
 
-git clone https://github.com/minigold92/rec2vault.git && cd rec2vault
+git clone https://github.com/minigold92/quietclerk.git && cd quietclerk
 deploy/install.sh                 # ~/QuietClerk 생성, 모델 내려받기, 서비스 시작
 deploy/setup.sh open              # 브라우저로 설정 화면 열기
 ```
@@ -208,7 +208,7 @@ rm -rf ~/QuietClerk "$HOME/Library/Application Support/QuietClerk"
 <details>
 <summary><b>메뉴 막대 앱 (0.0.x, 선택)</b></summary>
 
-[Releases](https://github.com/minigold92/rec2vault/releases)의 메뉴 막대 앱은 **처음 열 때 엔진을 설치합니다**.
+[Releases](https://github.com/minigold92/quietclerk/releases)의 메뉴 막대 앱은 **처음 열 때 엔진을 설치합니다**.
 터미널·Homebrew 없이 **동의하고 엔진 설치**를 누르면 Apple Silicon, macOS 14 이상, 인터넷과
 충분한 여유 디스크(엔진 약 2GB + 모델 약 2.4GB, Qwen3는 약 5.6GB)를 점검하고 단계·모델별 완료·경과 시간을 보여 준 뒤 설정 마법사를 엽니다.
 엔진은 로그인할 때 시작하며 앱을 종료해도 계속 실행됩니다. 기존 CLI 설치는 그대로 사용합니다.

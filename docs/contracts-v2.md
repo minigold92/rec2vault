@@ -2,7 +2,7 @@
 
 작성 2026-11-09. `contracts.md`(v1)를 독립 검토(`research/contract-review-v1.md`, R01–R20)로 고친 판이다. v1은 이 문서로 대체한다. 구현 에이전트는 이 문서만 기준으로 만들고, 바꿔야 하면 먼저 이 문서를 고친다(소유: 메인 세션).
 
-- **이름**: 제품 QuietClerk(한국어 캐릭터 맥서기). 명령·import 패키지 `quietclerk`, 저장소 `rec2vault`. 파이썬 패키지 `rec` → `quietclerk` 이름 변경은 한 번에, 다른 작업보다 먼저 한다(10절).
+- **이름**: 제품 QuietClerk(한국어 캐릭터 맥서기). 명령·import 패키지 `quietclerk`, 저장소 `minigold92/quietclerk`(2026-12-09에 `rec2vault`에서 이름 변경, GitHub가 예전 주소를 넘겨 줌). 파이썬 패키지 `rec` → `quietclerk` 이름 변경은 한 번에, 다른 작업보다 먼저 한다(10절).
 - **요약 제공자**: Codex CLI, Claude Code CLI, Gemini CLI, Ollama. `agy`는 제거한다(사용자가 고른 4종에 없음). 기존 `agy` 설정은 자동 변환하지 않고 제거 사유를 화면에 안내한다.
 - **운영 형태**: 로그인한 개인 Mac. 첫 업그레이드는 운영 중인 Mac mini(v1 DB, `~/rec`, 한국어 키 노트)다.
 - **용어**: 입력(file) = 받는 폴더나 업로드에서 본 파일. 작업(job) = 확인된 SHA-256 하나. 실행(run) = 작업을 한 번 처리하는 시도. 단계(stage). 산출물(artifact). 게시(publish) = 노트를 볼트에 쓰는 일.

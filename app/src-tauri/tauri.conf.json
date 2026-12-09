@@ -38,7 +38,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/minigold92/rec2vault/releases/latest/download/latest.json"
+        "https://github.com/minigold92/quietclerk/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM5RjhBNTBFQzM4NzA2OTYKUldTV0JvZkREcVg0T1cxRXI4SFBJNnkyQ3prSnN3Ui9sdXN5T0UxTlVBN09Gbno5VUs3cGlUbkwK"
     }

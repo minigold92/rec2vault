@@ -33,7 +33,7 @@ D0/S1/A1, 앱 0.0.3. 엔진의 처리·저장 규칙은 `contracts-v2.md`를 그
 
 ## 4. 업데이트·릴리스
 
-- 엔드포인트: `https://github.com/minigold92/rec2vault/releases/latest/download/latest.json`.
+- 엔드포인트: `https://github.com/minigold92/quietclerk/releases/latest/download/latest.json`.
 - `tauri-plugin-updater`가 앱 시작 시 한 번, 메뉴 선택 때 확인한다. 동시에 두 확인을 하지 않는다. 새 버전은 시스템 확인 대화상자 뒤 내려받기·서명 검증·설치·재시작한다. 자동 확인의 최신/실패는 조용히 기록하고 수동 확인만 결과를 표시한다. 앱 교체 자체는 엔진을 중지하지 않으며, 재시작 뒤 앱 소유 엔진이 다르면 7절의 작업 대기·rollback update를 수행한다.
 - 현재 채널은 latest 하나다. `-`가 있는 태그는 GitHub prerelease로 올리며 latest 자동 조회 대상이 아니다. 설계 v3 8장의 prerelease → 운영 확인 → 같은 빌드 정식 승격 절차와 베타 채널 선택은 이후 과제다.
 - 앱 버전은 Cargo·package.json·tauri.conf.json·CHANGELOG에서 맞춘다. 초기 공개는 `0.0.x`, 태그는 `v0.0.x`; prerelease는 `v0.0.x-beta.N`처럼 쓴다. 앱 버전도 해당 prerelease와 맞춰야 한다.

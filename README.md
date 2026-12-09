@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/minigold92/rec2vault/actions/workflows/test.yml"><img alt="tests" src="https://github.com/minigold92/rec2vault/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://github.com/minigold92/quietclerk/actions/workflows/test.yml"><img alt="tests" src="https://github.com/minigold92/quietclerk/actions/workflows/test.yml/badge.svg"></a>
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-1e1f1c?logo=apple&logoColor=white">
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-2f5bea?logo=python&logoColor=white">
   <img alt="Korean and English" src="https://img.shields.io/badge/meetings-Korean%20%7C%20English-cfead4">
@@ -169,7 +169,7 @@ Nano cannot take a word list: with it, the word list reaches only the second pas
 brew install uv ffmpeg
 codex login                       # or: claude, then /login
 
-git clone https://github.com/minigold92/rec2vault.git && cd rec2vault
+git clone https://github.com/minigold92/quietclerk.git && cd quietclerk
 deploy/install.sh                 # creates ~/QuietClerk, downloads models, starts the service
 deploy/setup.sh open              # opens the setup screens in your browser
 ```
@@ -219,7 +219,7 @@ rm -rf ~/QuietClerk "$HOME/Library/Application Support/QuietClerk"
 <details>
 <summary><b>Menu bar app (0.0.x, optional)</b></summary>
 
-The [Releases](https://github.com/minigold92/rec2vault/releases) page has a menu bar app that
+The [Releases](https://github.com/minigold92/quietclerk/releases) page has a menu bar app that
 **installs the engine on first open**, without Terminal or Homebrew. Choose **Agree and install engine**:
 it checks Apple Silicon, macOS 14+, an internet connection and enough free disk (engine ~2GB + models ~2.4GB, ~5.6GB with Qwen3),
 shows installation stages/model completions and elapsed time, then opens the setup wizard.
