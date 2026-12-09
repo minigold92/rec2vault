@@ -1,8 +1,8 @@
 // ---- tool-block verification and long-waiting recordings (contract 8.5, 10.11). Spliced into the harness like ui_find_scenarios.js.
 Object.assign(scenarios, {
-  // Setup step 4 / settings: the Tool block row of the Codex card, before and after a manual test call.
+  // Setup step 2 (the card's Advanced fold) / settings: the Tool block row of the Codex card, before and after a manual test call.
   async toolBlock({lang, settings, providers, after}) {
-    const w = await boot({lang, screen: 'setup', wizardStep: 4, first: BODIES.current});
+    const w = await boot({lang, screen: 'setup', wizardStep: 2, first: BODIES.current});
     let current = providers;
     routes['GET /api/settings'] = () => reply(200, {effective: settings, file: {}, environment_keys: [], restart_required: false});
     routes['GET /api/providers'] = () => reply(200, {items: current});

@@ -123,8 +123,8 @@ function blocked(job, signedOut, base) {
       return {...base, group: 'blocked', chip: {kind: 'warn', glyph: '!', label: L('막힘 · 쓸 엔진 없음', 'Blocked · no usable engine')}, codes,
         what: holding,
         why: L('동의하고 켜 둔, 도구 차단이 확인된 요약 엔진이 없어요.', 'No enabled engine with confirmed tool blocking and your consent.'),
-        how: L('요약 엔진을 설치하고 로그인한 뒤 설정에서 순서에 넣어 주세요.', 'Install and sign in to an engine, then add it to the order in settings.'),
-        actions: [act.link('/settings#providers', L('요약 엔진 설정', 'Engine settings')), act.exclude()]};
+        how: L('요약 엔진을 설치하고 로그인한 뒤 설정에서 연결해 주세요.', 'Install and sign in to an engine, then connect it in settings.'),
+        actions: [act.link('/settings#s-engine', L('요약 엔진 설정', 'Engine settings')), act.exclude()]};
     case 'disk_low':
       return {...base, group: 'blocked', chip: {kind: 'warn', glyph: '!', label: L('막힘 · 공간 부족', 'Blocked · low disk')}, codes,
         what: L('처리를 멈췄어요.', 'Processing is on hold.'),
@@ -214,8 +214,8 @@ function failed(job, base, settings) {
       if (error.startsWith('ModelMissing')) {
         return {...base, group: 'failed', chip, codes, what: L('받아쓰기 모델이 없어요.', 'A transcription model is missing.'),
           why: L('필요한 모델을 이 Mac에서 찾지 못했어요.', 'A required model was not found on this Mac.'),
-          how: L('설정 2단계에서 모델을 받은 뒤 이어서 처리해요.', 'Download the models in setup step 2, then resume.'),
-          actions: [act.link('/setup/2', L('모델 받기', 'Download models')), act.resume(), act.exclude()]};
+          how: L('설정 1단계에서 모델을 받은 뒤 이어서 처리해요.', 'Download the models in setup step 1, then resume.'),
+          actions: [act.link('/setup/1', L('모델 받기', 'Download models')), act.resume(), act.exclude()]};
       }
       return {...base, group: 'failed', chip, codes, what: L('처리를 멈췄어요.', 'Processing stopped.'),
         why: L('원인은 아직 몰라요.', 'The cause is unknown.'), how: L('이어서 처리하거나 처음부터 다시 해 볼 수 있어요.', 'You can resume or redo from scratch.'),

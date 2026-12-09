@@ -18,6 +18,8 @@ import {setTitle, syncEngineControls, langSwitch} from '../lib/shell.js';
 import {updateCheckControl, updateVersions} from '../lib/update.js';
 import {inboxesEditor, serverWhy as inboxWhy} from './settings-inboxes.js';
 import {sectionsEditor, sectionsIssue, normalizeSections, instructionsIssue, dailyIssue, problemText as summaryProblem, serverReason, MEMO_RANGE, MAX_INSTRUCTIONS} from './settings-summary.js';
+import {basicPanel} from './settings-basic.js';
+import {engineCard} from '../lib/engine-connect.js';
 
 const ENV = {root: 'QC_ROOT', inbox: 'QC_INBOX', output: 'QC_OUTPUT', since: 'QC_SINCE', min_duration_sec: 'QC_MIN_DURATION_SEC',
   stable_sec: 'QC_STABLE_SEC', 'language.mode': 'QC_LANGUAGE', 'providers.local_only': 'QC_LOCAL_ONLY', 'server.port': 'QC_PORT',
@@ -152,11 +154,41 @@ const serverWhy = (message) => {
   return hit ? hit[1]() : message;
 };
 
+// Settings has two tabs (design: docs/ui/redesign-0.0.17.html ④): Basic (settings-basic.js) and Advanced (everything below, as it was).
+// The last tab is remembered; a link to something that lives under Advanced (/settings#s-vocab) opens that tab.
+const TAB_KEY = 'qc.settings.tab';
+function recallTab() {
+  try { return localStorage.getItem(TAB_KEY) === 'advanced' ? 'advanced' : 'basic'; } catch (_) { return 'basic'; }
+}
+function rememberTab(tab) {
+  try { localStorage.setItem(TAB_KEY, tab); } catch (_) { /* storage off: the tab is just not remembered */ }
+}
+
 export async function mount({content}) {
   setTitle('설정 · QuietClerk', 'Settings · QuietClerk');
-  const state = {server: null, identity: null, providers: [], draft: {}, errors: {}, notice: null, loadError: null, migration: null};
+  const state = {server: null, identity: null, providers: [], draft: {}, errors: {}, notice: null, loadError: null, migration: null, tab: recallTab()};
   const barHost = h('div', {class: 'slot'});
+  const panels = {basic: null, advanced: null};
+  const tabButtons = {};
 
+  // The engine card is made once and only placed in the Basic tab, so what it is waiting for (a login) survives every redraw of the screen.
+  const engine = engineCard({variant: 'settings', onSaved: (response, keys) => {
+    state.server = response;
+    for (const key of keys) { delete state.draft[key]; delete state.errors[key]; }
+    renderProviders();
+    renderConsent();
+    renderBar();
+  }});
+  const basic = basicPanel({engine,
+    apply: (response, keys) => {
+      state.server = response;
+      for (const key of keys) { delete state.draft[key]; delete state.errors[key]; }
+      state.notice = null;
+      engine.model.adopt(response);
+      announce(L('저장했어요.', 'Saved.'));
+      render();
+    },
+    fail: (error) => { state.notice = problemBanner(error); render(); }});
 
   async function loadIdentity() {
     try {
@@ -178,9 +210,15 @@ export async function mount({content}) {
       state.migration = await get('/api/notes/migration');
     } catch (_) { /* the card just links to the conversion screen */ }
     render();
+    await engine.load();
     if (location.hash) {
       const target = document.getElementById(location.hash.slice(1));
-      if (target) target.scrollIntoView();
+      if (target) {
+        // The link decides which tab shows (a remembered Advanced tab would hide the engine row a link points to).
+        if (panels.advanced && panels.advanced.contains(target)) showTab('advanced', false);
+        else if (panels.basic && panels.basic.contains(target)) showTab('basic', false);
+        target.scrollIntoView();
+      }
     }
   }
 
@@ -307,7 +345,7 @@ export async function mount({content}) {
           btn({small: true, engine: true, disabled: index === order.length - 1, icon: 'down', aria: L(`${providerLabel(name)} 아래로`, `Move ${providerLabel(name)} down`), on: {click: () => move(name, 1)}})) : null,
         h('p', {class: 'pr-state small muted'}, on ? L(`보낼 것: ${(consent[name] || []).map((f) => sends(f)[0]).join('·') || '없음'}`,
           `Sends: ${(consent[name] || []).map((f) => sends(f)[1]).join(', ') || 'nothing'}`) : L('꺼짐 · 순서에 없음', 'Off · not in order')),
-        h('div', {class: 'pr-link'}, btn({small: true, kind: 'ghost', href: '/setup/4', label: on ? L('동의 바꾸기', 'Edit consent') : L('켜기', 'Turn on')})));
+        h('div', {class: 'pr-link'}, btn({small: true, kind: 'ghost', href: '/setup/2#adv', label: on ? L('동의 바꾸기', 'Edit consent') : L('켜기', 'Turn on')})));
     });
     items.push(h('li', {class: 'provider-row off'}, h('div', {class: 'pr-name'}, h('b', null, 'Gemini CLI'), chip('err', '⊘', L('쓸 수 없음', 'Unavailable'))),
       h('p', {class: 'pr-state small muted'}, L('개인 구독 로그인을 서버가 거절해요', 'Server rejects personal subscription sign-in'))));
@@ -513,7 +551,7 @@ export async function mount({content}) {
   function renderConsent() {
     const order = value('providers.order') || [];
     const consent = value('providers.consent') || {};
-    const said = (can, on) => (!can ? L('먼저 설치 마법사 4단계에서 이 엔진에 대화록을 보내도록 허용해야 해요.', 'First allow the transcript for this engine in setup step 4.')
+    const said = (can, on) => (!can ? L('먼저 설치 마법사 2단계에서 이 엔진에 대화록을 보내도록 허용해야 해요.', 'First allow the transcript for this engine in setup step 2.')
       : on ? L('교정·분류·요약 때 단어장도 함께 보내요.', 'The word list is sent along when correcting, classifying and summarising.') : L('단어장 없이 교정해요.', 'Corrects without the word list.'));
     replace(consentHost,
       order.length ? h('div', {class: 'stack tight', role: 'group', 'aria-label': L('단어장을 보낼 엔진', 'Engines that get the word list')}, order.map((name) => {
@@ -525,7 +563,7 @@ export async function mount({content}) {
             on: {change: (event) => { setSendVocabulary(name, event.target.checked); status.textContent = said(true, event.target.checked); }}}),
           h('span', {title: 'vocabulary'}, h('b', {class: 'ink'}, providerLabel(name)), h('br'), status));
       })) : h('p', {class: 'small muted'}, L('켜 둔 요약 엔진이 없어요. 엔진을 켜면 여기서 단어장을 보낼지 고를 수 있어요. ', 'No summary engine is on. Once one is, you can choose here whether it gets the word list. '),
-        h('a', {href: '/setup/4'}, L('요약 엔진 켜기', 'Turn on an engine'))),
+        h('a', {href: '/setup/2'}, L('요약 엔진 켜기', 'Turn on an engine'))),
       h('p', {class: 'small muted'}, L('받아쓰기는 이 Mac 안에서 하니 단어장을 늘 써요. 교정·분류·요약 엔진에는 동의한 곳에만 보내고, 동의하지 않으면 단어장 없이 교정해요. 틀린 표기 → 바른 표기는 어디에도 보내지 않아요.',
         'Transcription runs on this Mac and always uses the word list. Correction, classification and summary engines get it only if you agree; otherwise they work without it. Wrong → correct spellings are never sent anywhere.')));
     syncEngineControls(consentHost);
@@ -683,8 +721,8 @@ export async function mount({content}) {
             'Cohere Nano is small (about 0.57 GB) and much faster than Qwen3. It cannot take a word list, so with it the word list reaches only the correction and, when it is on, the second pass. Qwen3 also uses the word list while transcribing, but its models are about 3.7 GB.')),
           h('p', null, L('2차 받아쓰기는 끄는 게 기본이에요. 1차(Nano)가 충분히 정확해져서 2차를 켜도 글자 오류율 차이가 1점 안쪽이고, 끄면 회의마다 시간과 저장 공간이 줄어요. 켜면 교정이 둘째 받아쓰기를 참고해서 더 정확해질 수 있어요. Cohere 2는 회의당 약 2분(1시간 회의 기준)이 더 걸리고 모델을 2.6GB 더 받아요. 단어장은 받지 못해요. Whisper는 더 느리고 단어장을 받아요. 언어 감지는 어느 쪽이든 Whisper가 해요.',
             'The second pass is off by default. The first pass (Nano) is accurate enough that turning the second on changes the character error rate by under 1 point, and leaving it off saves time and disk for every meeting. With it on, the correction reads a second transcription and can be more accurate. Cohere 2 adds about 2 minutes per meeting (for a one-hour meeting) and 2.6 GB more to download; it cannot take a word list. Whisper is slower and takes the word list. Language detection uses Whisper either way.')),
-          h('p', {class: 'muted'}, L('다음 녹음부터 적용돼요. 이미 만든 회의록은 그 회의록에서 ‘처음부터 다시’를 눌러야 바뀌어요. 이 Mac에 없는 모델은 터미널에서 python -m quietclerk.models prefetch 로 받아요(설정 2단계).',
-            'Applies from the next recording. To redo minutes you\'ve already made, press ‘Redo from scratch’ on that note. A model that isn\'t on this Mac is fetched in Terminal with python -m quietclerk.models prefetch (setup step 2).'))),
+          h('p', {class: 'muted'}, L('다음 녹음부터 적용돼요. 이미 만든 회의록은 그 회의록에서 ‘처음부터 다시’를 눌러야 바뀌어요. 이 Mac에 없는 모델은 터미널에서 python -m quietclerk.models prefetch 로 받아요(설정 1단계).',
+            'Applies from the next recording. To redo minutes you\'ve already made, press ‘Redo from scratch’ on that note. A model that isn\'t on this Mac is fetched in Terminal with python -m quietclerk.models prefetch (setup step 1).'))),
       ),
       section('s-vocab', L('단어장', 'Word list'),
         h('div', {class: 'stack small ink'},
@@ -820,6 +858,7 @@ export async function mount({content}) {
         btn({small: true, kind: 'primary', engine: true, disabled: !keys.length, label: L('저장', 'Save'), on: {click: save}})),
       h('p', {class: 'small muted'}, L('저장하면 settings.toml을 통째로 다시 써요. 파일에 직접 단 주석은 남지 않아요.', 'Saving rewrites settings.toml entirely; comments you added are not kept.'))));
     syncEngineControls(barHost);
+    paintTabs();
   }
 
   async function save() {
@@ -862,6 +901,7 @@ export async function mount({content}) {
     }
     try {
       state.server = await put('/api/settings', body);
+      engine.model.adopt(state.server);
       state.draft = {};
       fixRows = null;
       await loadIdentity();   // which extra inboxes exist on this Mac may have changed with the list
@@ -881,20 +921,56 @@ export async function mount({content}) {
     render();
   }
 
+  // The tab buttons say which view is open; the Advanced one counts the changes that are not saved yet (they live in that tab).
+  function paintTabs() {
+    if (tabButtons.basic) tabButtons.basic.textContent = L('기본', 'Basic');
+    if (tabButtons.advanced) {
+      const n = changed().length;
+      tabButtons.advanced.textContent = n ? L(`고급 · 바꾼 항목 ${n}`, `Advanced · ${n} change${n === 1 ? '' : 's'}`) : L('고급', 'Advanced');
+    }
+  }
+
+  function showTab(tab, remember = true) {
+    state.tab = tab;
+    if (remember) rememberTab(tab);
+    for (const name of ['basic', 'advanced']) {
+      if (panels[name]) panels[name].hidden = name !== tab;
+      if (tabButtons[name]) {
+        tabButtons[name].setAttribute('aria-selected', String(name === tab));
+        tabButtons[name].setAttribute('tabindex', name === tab ? '0' : '-1');
+      }
+    }
+    if (tab === 'basic') basic.resume();
+  }
+
   function render() {
     if (!state.server) {
       replace(content, h('div', {class: 'topbar'}, h('h1', null, L('설정', 'Settings'))), state.loadError ? problemBanner(state.loadError) : null);
       return;
     }
     const keep = document.activeElement && document.activeElement.id;
-    replace(content,
-      h('div', {class: 'topbar'}, h('h1', null, L('설정', 'Settings'))),
-      state.notice,
+    const tab = (name) => h('button', {type: 'button', role: 'tab', id: `tab-${name}`, 'aria-controls': `panel-${name}`, 'aria-selected': String(state.tab === name), tabindex: state.tab === name ? '0' : '-1',
+      ref: (node) => { tabButtons[name] = node; },
+      on: {click: () => showTab(name), keydown: (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const other = name === 'basic' ? 'advanced' : 'basic';
+        event.preventDefault();
+        showTab(other);
+        tabButtons[other].focus();
+      }}});
+    panels.basic = h('div', {class: 'slot', role: 'tabpanel', id: 'panel-basic', 'aria-labelledby': 'tab-basic', hidden: state.tab !== 'basic'}, basic.el);
+    panels.advanced = h('div', {class: 'slot', role: 'tabpanel', id: 'panel-advanced', 'aria-labelledby': 'tab-advanced', hidden: state.tab !== 'advanced'},
       h('nav', {class: 'row', 'aria-label': L('설정 구역', 'Settings sections')}, [
         ['s-out', L('회의록', 'Notes')], ['s-rec', L('처리할 녹음', 'Recordings')], ['s-lang', L('언어', 'Language')], ['s-asr', L('받아쓰기 모델', 'Model')], ['s-vocab', L('단어장', 'Word list')], ['s-sum', L('요약 구성', 'Summary layout')], ['providers', L('요약 엔진', 'Summary engines')],
         ['retention', L('저장·삭제', 'Storage & deletion')], ['s-ui', L('화면', 'Screen')], ['s-version', L('버전', 'Version')], ['s-upd', L('업데이트', 'Updates')], ['consent', L('녹음 동의', 'Recording consent')]]
         .map(([id, text]) => h('a', {class: 'chip line', href: `#${id}`}, text))),
       sections(), barHost);
+    replace(content,
+      h('div', {class: 'topbar'}, h('h1', null, L('설정', 'Settings'))),
+      state.notice,
+      h('div', {class: 'tabs', role: 'tablist', 'aria-label': L('설정 보기', 'Settings view')}, tab('basic'), tab('advanced')),
+      panels.basic, panels.advanced);
+    basic.paint(state.server, state.identity);
     renderProviders();
     renderVocabulary();
     extraUi.refresh();

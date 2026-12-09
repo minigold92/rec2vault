@@ -11,19 +11,30 @@ import {describe, loadJobs, STAGES, stageLabel, providerLabel, jobName, fileNote
 import {jobCard, makeActions, problemBanner, recheckLogin} from '../lib/cards.js';
 import {dur, clock, localTime, sameLocalDay, gigabytes, monthDayTime} from '../lib/fmt.js';
 import {setTitle, syncEngineControls} from '../lib/shell.js';
+import {engineCard} from '../lib/engine-connect.js';
 
 const LOW_DISK = 2 * 1024 ** 3;
 
 export async function mount({content}) {
   setTitle('홈 · QuietClerk', 'Home · QuietClerk');
-  const state = {jobs: [], settings: {}, checks: null, notice: null};
+  const state = {jobs: [], settings: {}, settingsLoaded: false, checks: null, notice: null};
   let signature = null;
+  // The engine card of setup step 2 and Settings, shown here only while no summary engine works (design: docs/ui/redesign-0.0.17.html ②).
+  // It is made once and placed in each redraw, so a login it is waiting for survives them.
+  let cardShown = false, cardKind = null;
+  const connectCard = engineCard({variant: 'home',
+    onSaved: async (response) => { state.settings = response.effective; await refreshStatus(); },
+    onView: (view) => {
+      const kind = view && view.kind;
+      if (kind === 'connected' && cardKind !== 'connected' && cardShown) refreshStatus();   // the tile above follows
+      cardKind = kind;
+    }});
 
   const quiet = (promise) => promise.catch(() => null);
   async function load() {
     const [jobs, settings, checks] = await Promise.all([quiet(loadJobs()), quiet(get('/api/settings')), quiet(get('/api/setup/checks'))]);
     if (jobs) state.jobs = jobs;
-    if (settings) state.settings = settings.effective;
+    if (settings) { state.settings = settings.effective; state.settingsLoaded = true; }
     if (checks) state.checks = checks;
     render();
   }
@@ -83,9 +94,9 @@ export async function mount({content}) {
       phone = tile(L('폰', 'Phone'), chip('ok', '✓', L('연결됨', 'Connected')),
         lastReceived ? L(`마지막 받은 녹음 ${localTime(lastReceived)}`, `last recording ${localTime(lastReceived)}`) : L('아직 받은 녹음 없음', 'nothing received yet'));
     } else if (sync === 'awaiting_acceptance') {
-      phone = tile(L('폰', 'Phone'), chip('warn', '!', L('수락 대기', 'Waiting')), h('a', {href: '/setup/5'}, L('폰에서 폴더 수락을 마쳐 주세요', 'Finish accepting the folder on the phone')));
+      phone = tile(L('폰', 'Phone'), chip('warn', '!', L('수락 대기', 'Waiting')), h('a', {href: '/setup/3'}, L('폰에서 폴더 수락을 마쳐 주세요', 'Finish accepting the folder on the phone')));
     } else if (sync === 'not_shared') {
-      phone = tile(L('폰', 'Phone'), chip('idle', '—', L('연결 안 됨', 'Not connected')), h('a', {href: '/setup/5'}, L('폰 연결 설정으로', 'Set up the phone')));
+      phone = tile(L('폰', 'Phone'), chip('idle', '—', L('연결 안 됨', 'Not connected')), h('a', {href: '/setup/3'}, L('폰 연결 설정으로', 'Set up the phone')));
     } else {
       phone = tile(L('폰', 'Phone'), chip('idle', '?', L('확인 못 함', 'Unknown')), L('Syncthing 상태를 읽지 못했어요', 'Couldn\'t read the Syncthing state'));
     }
@@ -98,7 +109,7 @@ export async function mount({content}) {
           ? L(`${providerLabel(enabled[0])} 로그인 필요 → 다음 순서로 처리 중`, `${providerLabel(enabled[0])} needs sign-in → using the next one`)
           : L(`순서: ${enabled.map(providerLabel).join(' → ')}`, `Order: ${enabled.map(providerLabel).join(' → ')}`));
     } else if (!enabled.length) {
-      engines = tile(L('요약 엔진', 'Summary engine'), chip('idle', '—', L('정하지 않음', 'None chosen')), h('a', {href: '/settings#providers'}, L('요약 엔진 설정', 'Engine settings')));
+      engines = tile(L('요약 엔진', 'Summary engine'), chip('idle', '—', L('정하지 않음', 'None chosen')), h('a', {href: '/settings#s-engine'}, L('요약 엔진 설정', 'Engine settings')));
     } else {
       engines = tile(L('요약 엔진', 'Summary engine'), chip('err', '!', L('쓸 수 없음', 'Unavailable')),
         L(`${enabled.map(providerLabel).join('·')} 모두 쓸 수 없어요`, `${enabled.map(providerLabel).join(', ')} all unusable`));
@@ -200,7 +211,7 @@ export async function mount({content}) {
         how: L('하나라도 로그인하면 이어서 처리해요. 시간이 지나도 저절로 풀리지 않아요.', 'Sign in to either one and processing resumes. It will not clear on its own.'),
         command: names.map((n) => LOGIN_COMMAND[n]).filter(Boolean),
         actions: [btn({small: true, icon: 'refresh', engine: true, label: L('다시 확인', 'Check again'), on: {click: () => recheck(blocked)}}),
-          btn({small: true, href: '/settings#providers', label: L('요약 엔진 설정', 'Summary engine settings')})],
+          btn({small: true, href: '/settings#s-engine', label: L('요약 엔진 설정', 'Summary engine settings')})],
         codes: ['retry_wait', 'blocked_reason=auth']}));
   }
 
@@ -324,18 +335,25 @@ export async function mount({content}) {
       h('div', {class: 'actions'}, btn({small: true, icon: 'play', engine: true, label: L('다시 시작', 'Resume'), on: {click: () => send('/api/resume')}}))) : null;
     const att = first ? h('section', {class: 'card tight'}, h('h2', null, L('처음이라면', 'Getting started')),
       h('p', {class: 'small'}, L('시험 녹음을 하나 해 보세요. 받기 → 받아쓰기 → 요약 → 노트 쓰기까지 이 화면에서 따라갈 수 있어요.', 'Try a test recording. You can follow it here from arrival to transcription, summary and note.'))) : attention(v);
+    // No summary engine works (or one was just connected here): the card, under the tiles.
+    const settled = state.settingsLoaded && v.providers.length > 0;
+    const needEngine = settled && usableProviders(v).usable.length === 0;
+    const showCard = needEngine || (cardShown && !!connectCard.model.m.result && connectCard.model.m.result.ok);
+    if (showCard && !cardShown) connectCard.activate();
+    cardShown = showCard;
     replace(content,
       h('div', {class: 'topbar'}, h('h1', null, L('홈', 'Home')), toggle(v)),
       pausedBanner, state.notice,
       first ? null : bubble(v),
       tiles(v),
+      showCard ? connectCard.el : null,
       h('div', {class: 'hg'},
         h('div', {class: 'a-now stack gap5'},
           v.engine === 'disk_low' ? diskCard(v) : null,
           first ? h('section', {class: 'card'}, empty({bubble: L('아직 받은 녹음이 없어요.', 'No recordings yet.'),
             text: L('폰 녹음 앱에서 녹음을 저장하면 Syncthing이 이 Mac으로 옮겨 와요. 도착하면 여기서 단계별로 보여 드릴게요. 5분보다 짧은 녹음은 건너뛰어요.',
               'Save a recording in your phone\'s recorder app and Syncthing copies it to this Mac. Once it arrives you\'ll see each step here. Recordings under 5 minutes are skipped.'),
-            actions: [btn({href: '/setup/5', label: L('폰 연결 확인', 'Check phone connection')}), btn({href: '/backlog', label: L('폰에 있던 녹음 보기', 'See older recordings')})]}))
+            actions: [btn({href: '/setup/3', label: L('폰 연결 확인', 'Check phone connection')}), btn({href: '/backlog', label: L('폰에 있던 녹음 보기', 'See older recordings')})]}))
             : (v.engine === 'disk_low' && !v.current ? null : hero(v))),
         h('div', {class: 'a-att stack gap4'}, att),
         h('div', {class: 'a-today'}, first ? null : today())));

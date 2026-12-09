@@ -1,18 +1,21 @@
-// Setup steps 5 (phone) and 6 (test run) (design: docs/ui/wizard-5.html, wizard-6.html).
-// Step 5 data: GET /api/sync/pairing (device ID, QR text, devices waiting), POST /api/sync/pairing/approve,
-// GET /api/sync/folder (not_shared / awaiting_acceptance / connected). Not in the API yet: refusing a device,
-// creating the folder share, and the phone's recording count (phone_recordings is null), so those are shown
-// off or unknown with the reason. Step 6 watches /api/events and /api/jobs/{id}.
+// Setup steps 3 (phone) and 4 (test recording) (design: docs/ui/redesign-0.0.17.html ③; the picture of the phone is wizard-5.html's).
+// Step 3 data: GET /api/sync/pairing (device ID, QR text, devices waiting), POST /api/sync/pairing/approve,
+// GET /api/sync/folder (not_shared / awaiting_acceptance / connected). It is a vertical list of three parts: pairing, sending the
+// recordings folder, recordings already on the phone. A finished part is one line, the part to do now is the big one, the rest are
+// dim; the waiting state sits inside its part, and when the Mac gets the folder the next part opens by itself.
+// Not in the API yet: refusing a device, creating the folder share, and the phone's recording count (phone_recordings is null),
+// so those are shown off or unknown with the reason. Step 4 watches /api/events and /api/jobs/{id}.
 import {h, replace} from '../lib/dom.js';
-import {L, onLang} from '../lib/i18n.js';
+import {L, onLang, getLang} from '../lib/i18n.js';
 import {get, post, jobPath} from '../lib/api.js';
 import {subscribe, elapsed} from '../lib/live.js';
-import {btn, chip, code, banner, say, problemBlock, announce} from '../lib/ui.js';
+import {every} from '../lib/poll.js';
+import {btn, chip, say, problemBlock, announce} from '../lib/ui.js';
 import {qrSvg} from '../lib/qr.js';
 import {describe, loadJobs, STAGES, stageLabel, providerLabel, jobName} from '../lib/jobs.js';
 import {jobCard, makeActions, problemBanner} from '../lib/cards.js';
 import {dur, clock, localTime} from '../lib/fmt.js';
-import {footerBar} from './setup.js';
+import {footerBar, modelBar} from './setup.js';
 import {syncEngineControls} from '../lib/shell.js';
 
 const FIELD_NAME = {transcript: ['대화록', 'transcript'], source_name: ['파일 이름', 'file name'], project_list: ['프로젝트 목록', 'project list'], vocabulary: ['단어장', 'word list']};
@@ -34,9 +37,11 @@ function phonePictures() {
       h('span', {class: 'tap'}, '✓ ', L('저장', 'Save'))]}));
 }
 
-// ---- step 5
-export async function step5({content, footer}) {
-  const state = {pairing: null, folder: null, pairError: null, folderError: null, approved: new Set(), started: Date.now(), notice: null};
+// ---- step 3
+export async function step3({content, footer}) {
+  const bar = modelBar();
+  const state = {pairing: null, folder: null, pairError: null, folderError: null, approved: new Map(), started: Date.now(), notice: null, open: {}};
+  let drawn = null;
 
   async function poll() {
     const [pairing, folder] = await Promise.allSettled([get('/api/sync/pairing'), get('/api/sync/folder')]);
@@ -47,11 +52,11 @@ export async function step5({content, footer}) {
     render();
   }
 
-  async function approve(id) {
+  async function approve(device) {
     state.notice = null;
     try {
-      await post('/api/sync/pairing/approve', {device_id: id});
-      state.approved.add(id);
+      await post('/api/sync/pairing/approve', {device_id: device.device_id});
+      state.approved.set(device.device_id, device.name || '');
       announce(L('폰을 승인했어요.', 'Phone approved.'));
     } catch (error) {
       state.notice = problemBanner(error);
@@ -63,97 +68,129 @@ export async function step5({content, footer}) {
     try { await navigator.clipboard.writeText(text); announce(L('복사했어요', 'Copied')); } catch (_) { /* clipboard blocked */ }
   };
 
-  function pairingPart() {
+  // A fold that keeps its state across the redraws the polling causes.
+  const fold = (key, summary, ...kids) => h('details', {class: 'small', open: !!state.open[key], on: {toggle: (event) => { state.open[key] = !!event.target.open; }}},
+    h('summary', {class: 'summary-link'}, summary), h('div', {class: 'stack top-gap'}, kids));
+
+  // The QR and what to do with it; the device ID behind "can't scan", for typing it in by hand.
+  function pairBlock(p) {
+    return h('div', {class: 'pair'}, h('div', {class: 'qr'}, qrSvg(p.qr_data, 'M', L('이 Mac의 Syncthing 장치 ID', 'This Mac\'s Syncthing device ID'))),
+      h('div', null,
+        h('ol', {class: 'stack small'},
+          h('li', null, L('① 폰에 Syncthing-Fork 앱을 설치해요. 녹음 앱은 지금 쓰는 그대로 둬요.', '① Install the Syncthing-Fork app on the phone. Keep your current recorder app.')),
+          h('li', null, L('② 앱에서 장치 추가 → QR 코드로 이 화면을 찍어요.', '② In the app, choose Add device → QR code and scan this screen.')),
+          h('li', null, L('③ 이 화면에 연결 요청이 뜨면 승인해요.', '③ When the request shows up here, approve it.'))),
+        fold('devid', L('QR이 안 되면', 'Can\'t scan?'), h('span', {class: 'muted'}, L('이 Mac의 장치 ID를 폰 앱에 직접 입력해요', 'Type this Mac\'s device ID into the phone app')),
+          h('div', {class: 'row'}, h('span', {class: 'devid grow', id: 'devid'}, p.device_id), btn({small: true, icon: 'copy', label: L('복사', 'Copy'), on: {click: () => copy(p.device_id)}})))));
+  }
+
+  const part = (kind, number, id, title, ...body) => h('section', {class: `part ${kind === 'later' ? 'locked' : kind}`, 'aria-labelledby': id},
+    h('span', {class: 'no'}, kind === 'done' ? '✓' : String(number)),
+    kind === 'now' ? h('div', null, h('div', {class: 'card hero'}, h('h2', {id}, title), body)) : h('div', null, h('h2', {id}, title), body));
+
+  function pairingPart(paired) {
     const p = state.pairing;
-    const folder = state.folder && state.folder.state;
-    const done = state.approved.size > 0 || folder === 'awaiting_acceptance' || folder === 'connected';
     const waited = (Date.now() - state.started) / 60000;
-    return h('section', {class: 'part ' + (done ? 'done' : 'now'), 'aria-labelledby': 'p1'},
-      h('span', {class: 'no'}, done ? '✓' : '1'),
-      h('div', null, h('h2', {id: 'p1'}, L('폰과 이 Mac 짝짓기', 'Pair your phone with this Mac')),
-        p ? h('div', {class: 'pair'}, h('div', {class: 'qr'}, qrSvg(p.qr_data, 'M', L('이 Mac의 Syncthing 장치 ID', 'This Mac\'s Syncthing device ID'))),
-          h('div', null,
-            h('ol', {class: 'stack small'},
-              h('li', null, L('① 폰에 Syncthing-Fork 앱을 설치해요. 녹음 앱은 지금 쓰는 그대로 둬요.', '① Install the Syncthing-Fork app on the phone. Keep your current recorder app.')),
-              h('li', null, L('② 앱에서 장치 추가 → QR 코드로 이 화면을 찍어요.', '② In the app, choose Add device → QR code and scan this screen.')),
-              h('li', null, L('③ 이 화면에 연결 요청이 뜨면 승인해요.', '③ When the request shows up here, approve it.'))),
-            h('div', {class: 'stack tight'}, h('span', {class: 'small muted'}, L('QR을 못 찍으면 이 Mac의 장치 ID를 직접 입력해요', 'Can\'t scan? Type this Mac\'s device ID instead')),
-              h('div', {class: 'row'}, h('span', {class: 'devid grow', id: 'devid'}, p.device_id),
-                btn({small: true, icon: 'copy', label: L('복사', 'Copy'), on: {click: () => copy(p.device_id)}})))))
-          : state.pairError ? h('article', {class: 'card alert tight'}, problemBlock({
-            what: state.pairError.status === 0 ? L('엔진에 닿지 못했어요.', 'Could not reach the engine.') : L('Syncthing에 연결하지 못했어요.', 'Couldn\'t connect to Syncthing.'),
-            why: L('Syncthing이 꺼져 있거나 설정 파일을 읽지 못했어요.', 'Syncthing is not running or its configuration could not be read.'),
-            how: L('Syncthing이 켜져 있는지 보고 다시 시도해 주세요.', 'Check that Syncthing is running, then try again.'),
-            actions: [btn({small: true, icon: 'refresh', engine: true, label: L('다시 시도', 'Try again'), on: {click: poll}})],
-            codes: [state.pairError.status === 503 ? 'sync_unavailable' : `${state.pairError.status}`]})) : chip('run', '●', L('장치 ID를 받는 중', 'Getting the device ID')),
-        state.notice,
-        p && p.pending.length ? h('div', {class: 'card tight hl-card', role: 'status', 'aria-live': 'polite'}, p.pending.map((device) => h('div', {class: 'row'},
-          h('div', {class: 'grow'}, h('b', {class: 'ink'}, L('새 기기가 연결을 요청했어요', 'A new device wants to connect')),
-            h('div', {class: 'small muted'}, [device.name || null, `${L('기기 ID', 'Device ID')} ${String(device.device_id).slice(0, 7)}-…`].filter(Boolean).join(' · '))),
-          btn({small: true, kind: 'primary', engine: true, label: L('이 폰 승인', 'Approve this phone'), on: {click: () => approve(device.device_id)}}),
-          h('span', {class: 'small muted'}, L('내 폰이 아니면 Syncthing에서 무시해 주세요.', 'If it isn\'t your phone, ignore it in Syncthing.'))))) : null,
-        p && !p.pending.length && !done ? h('div', {class: 'card tight', role: 'status', 'aria-live': 'polite'},
-          h('div', {class: 'row'}, chip('run', '●', L('폰 요청 기다리는 중', 'Waiting for the phone')), h('span', {class: 'small muted'}, L('요청이 오면 여기에 바로 떠요', 'The request appears here as soon as it arrives')))) : null,
-        done ? banner('info', '✓', [h('b', null, L('폰과 연결했어요.', 'Paired with the phone.'))], null, 'status') : null,
-        p && !done && waited >= 10 ? h('article', {class: 'card alert tight'},
-          h('div', {class: 'job-head'}, h('h3', null, L('폰에서 연결 요청이 오지 않았어요', 'No request from the phone yet')), chip('err', '!', L('연결 안 됨', 'Not paired'))),
-          problemBlock({what: L('이 화면을 연 뒤 10분 동안 폰 요청이 없었어요.', 'No request arrived in the 10 minutes since this screen opened.'),
-            why: L('원인은 아직 몰라요. 폰 앱이 꺼져 있거나, 다른 ID를 입력했거나, 폰과 Mac이 서로 닿지 못하는 경우가 있어요.', 'We don\'t know the cause yet. The phone app may be closed, a different ID may have been entered, or the phone and Mac can\'t reach each other.'),
-            how: L(`폰 앱의 장치 목록에 이 Mac이 있는지 먼저 보세요. 장치 ID 끝 7자리가 ${p.device_id.slice(-7)}여야 해요.`, `First check that this Mac is in the phone app's device list. Its ID should end in ${p.device_id.slice(-7)}.`),
-            actions: [btn({small: true, icon: 'refresh', engine: true, label: L('계속 기다리기', 'Keep waiting'), on: {click: () => { state.started = Date.now(); render(); }}})], codes: ['pairing_timeout']})) : null));
+    const names = [...state.approved.values()].filter(Boolean);
+    const approval = p && p.pending.length ? h('div', {class: 'card tight hl-card', role: 'status', 'aria-live': 'polite'}, p.pending.map((device) => h('div', {class: 'row'},
+      h('div', {class: 'grow'}, h('b', {class: 'ink'}, L('새 기기가 연결을 요청했어요', 'A new device wants to connect')),
+        h('div', {class: 'small muted'}, [device.name || null, `${L('기기 ID', 'Device ID')} ${String(device.device_id).slice(0, 7)}-…`].filter(Boolean).join(' · '))),
+      btn({small: true, kind: 'primary', engine: true, act: `approve:${device.device_id}`, label: L('이 폰 승인', 'Approve this phone'), on: {click: () => approve(device)}}),
+      h('span', {class: 'small muted'}, L('내 폰이 아니면 Syncthing에서 무시해 주세요.', 'If it isn\'t your phone, ignore it in Syncthing.'))))) : null;
+    const title = L('폰과 이 Mac 짝짓기', 'Pair your phone with this Mac');
+    if (paired) {
+      return part('done', 1, 'p1', title, h('p', {class: 'small muted'}, names.length ? L(`${names.join(', ')} 연결됨`, `${names.join(', ')} connected`) : L('폰과 연결했어요.', 'Paired with the phone.')),
+        approval, p ? fold('again', L('다시 보기', 'Show again'), pairBlock(p)) : null);
+    }
+    return part('now', 1, 'p1', title,
+      p ? pairBlock(p)
+        : state.pairError ? h('article', {class: 'card alert tight'}, problemBlock({
+          what: state.pairError.status === 0 ? L('엔진에 닿지 못했어요.', 'Could not reach the engine.') : L('Syncthing에 연결하지 못했어요.', 'Couldn\'t connect to Syncthing.'),
+          why: L('Syncthing이 꺼져 있거나 설정 파일을 읽지 못했어요.', 'Syncthing is not running or its configuration could not be read.'),
+          how: L('Syncthing이 켜져 있는지 보고 다시 시도해 주세요.', 'Check that Syncthing is running, then try again.'),
+          actions: [btn({small: true, icon: 'refresh', engine: true, act: 'again', label: L('다시 시도', 'Try again'), on: {click: poll}})]})) : chip('run', '●', L('장치 ID를 받는 중', 'Getting the device ID')),
+      state.notice, approval,
+      p && !p.pending.length ? h('div', {class: 'row', role: 'status', 'aria-live': 'polite'}, chip('run', '●', L('폰 요청 기다리는 중…', 'Waiting for the phone…')),
+        h('span', {class: 'small muted'}, L('요청이 오면 여기에 바로 떠요', 'The request appears here as soon as it arrives'))) : null,
+      p && waited >= 10 ? h('article', {class: 'card alert tight'},
+        h('div', {class: 'job-head'}, h('h3', null, L('폰에서 연결 요청이 오지 않았어요', 'No request from the phone yet')), chip('err', '!', L('연결 안 됨', 'Not paired'))),
+        problemBlock({what: L('이 화면을 연 뒤 10분 동안 폰 요청이 없었어요.', 'No request arrived in the 10 minutes since this screen opened.'),
+          why: L('원인은 아직 몰라요. 폰 앱이 꺼져 있거나, 다른 ID를 입력했거나, 폰과 Mac이 서로 닿지 못하는 경우가 있어요.', 'We don\'t know the cause yet. The phone app may be closed, a different ID may have been entered, or the phone and Mac can\'t reach each other.'),
+          how: L(`폰 앱의 장치 목록에 이 Mac이 있는지 먼저 보세요. 장치 ID 끝 7자리가 ${p.device_id.slice(-7)}여야 해요.`, `First check that this Mac is in the phone app's device list. Its ID should end in ${p.device_id.slice(-7)}.`),
+          actions: [btn({small: true, icon: 'refresh', engine: true, act: 'keep', label: L('계속 기다리기', 'Keep waiting'), on: {click: () => { state.started = Date.now(); render(); }}})]})) : null);
   }
 
-  function folderPart() {
+  function folderPart(paired, shared) {
     const f = state.folder && state.folder.state;
-    return h('section', {class: 'part now', 'aria-labelledby': 'p2'}, h('span', {class: 'no'}, f === 'connected' ? '✓' : '2'),
-      h('div', null, h('h2', {id: 'p2'}, L('녹음 폴더 보내기 설정', 'Share the recordings folder')),
-        h('p', {class: 'small'}, L('폰의 Syncthing-Fork에서 QuietClerk 녹음 폴더 공유를 수락하고, 그림대로 세 번만 고르면 돼요.', 'In Syncthing-Fork on the phone, accept the QuietClerk recordings folder share and make three choices as pictured.')),
-        phonePictures(),
-        h('p', {class: 'small muted'}, L('그림은 단순화한 화면이에요. 실제 앱의 글자·배치는 버전마다 다를 수 있어요.', 'Pictures are simplified; labels and layout vary by app version.')),
-        banner('warn', '!', [h('b', null, L('✓(저장)가 회색이라 눌리지 않으면', 'If ✓ (Save) stays grey')), ' ', L('폰 화면을 한 번 가로로 돌렸다가 돌아오세요. Syncthing-Fork 2.1.3에서 겪은 문제예요.', 'rotate the phone to landscape and back once. We hit this in Syncthing-Fork 2.1.3.')]),
-        h('p', {class: 'small'}, L('왜 보내기 전용인가요? 폰은 보내기만 하고 Mac 쪽 변화는 받지 않아야 폰 녹음 원본이 안전해요.', 'Why send only? The phone only sends and ignores changes on the Mac, so your original recordings stay safe.')),
-        h('div', {class: 'row', role: 'status', 'aria-live': 'polite'},
-          f === 'connected' ? chip('ok', '✓', L('폴더가 연결됐어요', 'Folder connected'))
-            : f === 'awaiting_acceptance' ? [chip('run', '●', L('폰에서 수락 기다리는 중', 'Waiting for the phone to accept')), h('span', {class: 'small muted'}, L('수락하면 여기 바로 표시돼요', 'This updates as soon as you accept'))]
-              : f === 'not_shared' ? [chip('idle', '—', L('폴더 공유 전', 'Folder not shared yet')),
-                h('span', {class: 'small muted'}, L('짝짓기를 마친 뒤, 이 Mac의 받는 폴더를 폰과 공유해야 해요. 엔진이 대신 공유해 주지는 못해서 Syncthing에서 직접 공유해 주세요.', 'After pairing, this Mac\'s inbox must be shared with the phone. The engine can\'t do that for you, so share it in Syncthing.'))]
-                : chip('idle', '?', L('확인 못 함', 'Unknown')))));
+    const title = L('녹음 폴더를 Mac으로 보내기', 'Send the recordings folder to the Mac');
+    if (shared) return part('done', 2, 'p2', title, h('p', {class: 'small muted'}, chip('ok', '✓', L('폴더가 연결됐어요', 'Folder connected'))));
+    if (!paired) return part('later', 2, 'p2', title, h('p', {class: 'small muted'}, L('먼저 폰과 짝지어 주세요.', 'Pair the phone first.')));
+    return part('now', 2, 'p2', title,
+      h('p', {class: 'small'}, L('폰의 Syncthing-Fork에서 QuietClerk 녹음 폴더 공유를 수락하고, 그림대로 세 번만 고르면 돼요.', 'In Syncthing-Fork on the phone, accept the QuietClerk recordings folder share and make three choices as pictured.')),
+      phonePictures(),
+      h('p', {class: 'small muted'}, L('그림은 단순화한 화면이에요. 실제 앱의 글자·배치는 버전마다 다를 수 있어요.', 'Pictures are simplified; labels and layout vary by app version.')),
+      h('div', {class: 'row', role: 'status', 'aria-live': 'polite'},
+        f === 'awaiting_acceptance' ? [chip('run', '●', L('폰에서 폴더를 보내 주기를 기다리는 중…', 'Waiting for the phone to send the folder…')), h('span', {class: 'small muted'}, L('받으면 저절로 다음으로 넘어가요', 'This moves on by itself once it arrives'))]
+          : f === 'not_shared' ? [chip('idle', '—', L('폴더 공유 전', 'Folder not shared yet')),
+            h('span', {class: 'small muted'}, L('짝짓기를 마친 뒤, 이 Mac의 받는 폴더를 폰과 공유해야 해요. 엔진이 대신 공유해 주지는 못해서 Syncthing에서 직접 공유해 주세요.', 'After pairing, this Mac\'s inbox must be shared with the phone. The engine can\'t do that for you, so share it in Syncthing.'))]
+            : chip('idle', '?', L('확인 못 함', 'Unknown'))),
+      h('p', {class: 'small'}, L('왜 보내기 전용인가요? 폰은 보내기만 하고 Mac 쪽 변화는 받지 않아야 폰 녹음 원본이 안전해요.', 'Why send only? The phone only sends and ignores changes on the Mac, so your original recordings stay safe.')),
+      fold('grey', L('✓(저장)가 회색이면?', 'If ✓ (Save) stays grey'), h('span', null, L('폰 화면을 한 번 가로로 돌렸다가 돌아오세요. Syncthing-Fork 2.1.3에서 겪은 문제예요.', 'Rotate the phone to landscape and back once. We hit this in Syncthing-Fork 2.1.3.'))),
+      fold('interp', L('통역 녹음 폴더도 보내기', 'Send the interpreter recordings folder too'),
+        h('span', null, L('갤럭시 통역 앱 녹음도 처리하려면 폰에서 Recordings/Interpreter를 두 번째 보내기 전용 폴더로 공유하고, Mac에서는 별도 폴더(예: ~/QuietClerk/inbox-interpreter)에 받기 전용으로 수락한 뒤 설정의 ‘추가 받는 폴더’에 그 경로를 더해요.',
+          'To process Galaxy interpreter recordings too, share Recordings/Interpreter from the phone as a second send-only folder, accept it on the Mac as receive-only into its own folder (for example ~/QuietClerk/inbox-interpreter), then add that path under ‘Extra inboxes’ in Settings.')),
+        h('div', null, btn({small: true, href: '/settings#f-extra', label: L('추가 받는 폴더 설정', 'Extra inboxes setting')}))));
   }
 
-  function existingPart() {
-    return h('section', {class: 'part now', 'aria-labelledby': 'p3'}, h('span', {class: 'no'}, '3'),
-      h('div', null, h('h2', {id: 'p3'}, L('폰에 이미 있는 녹음', 'Recordings already on the phone')),
-        h('p', {class: 'small'}, L('폰에 있는 전체 녹음 수는 아직 알 수 없어요. Syncthing이 알려 주는 것은 아직 받지 않은 파일 이름뿐이에요.', 'The total number of recordings on the phone is not known yet. Syncthing only reports names of files not yet received.')),
-        h('fieldset', {class: 'stack fieldset-plain'}, h('legend', {class: 'sr-only'}, L('기존 녹음 처리 방식', 'How to handle existing recordings')),
-          h('label', {class: 'option'}, h('input', {type: 'radio', name: 'backlog', checked: true}),
-            h('span', null, h('b', null, L('새 녹음만 처리 (권장)', 'Only new recordings (recommended)')),
-              h('span', {class: 'help'}, L('기존 녹음은 받지 않아요. 목록은 ‘기존 녹음’ 화면에서 보고, 필요한 것만 골라 받을 수 있어요.', 'Existing recordings are not copied. See them under ‘Older recordings’ and pick any to fetch.')))),
-          h('label', {class: 'option'}, h('input', {type: 'radio', name: 'backlog', disabled: true}),
-            h('span', null, h('b', null, L('기존 녹음도 Mac으로 받아 두기', 'Also copy existing recordings to the Mac')),
-              h('span', {class: 'help'}, L('전체를 한꺼번에 받는 기능은 아직 없어요. ‘기존 녹음’ 화면에서 고른 것만 받을 수 있어요.', 'Fetching everything at once isn\'t available. Only picks from ‘Older recordings’ can be fetched.'))))),
-        h('div', null, btn({small: true, href: '/backlog', label: L('기존 녹음 보기', 'See older recordings')}))));
+  function existingPart(shared) {
+    const title = L('폰에 이미 있는 녹음', 'Recordings already on the phone');
+    if (!shared) return part('later', 3, 'p3', title, h('p', {class: 'small muted'}, L('새 녹음만 처리 (권장) · 바꿀 수 있어요', 'Only new recordings (recommended) · you can change this')));
+    return part('now', 3, 'p3', title,
+      h('p', {class: 'small'}, L('폰에 있는 전체 녹음 수는 아직 알 수 없어요. Syncthing이 알려 주는 것은 아직 받지 않은 파일 이름뿐이에요.', 'The total number of recordings on the phone is not known yet. Syncthing only reports names of files not yet received.')),
+      h('fieldset', {class: 'stack fieldset-plain'}, h('legend', {class: 'sr-only'}, L('기존 녹음 처리 방식', 'How to handle existing recordings')),
+        h('label', {class: 'option'}, h('input', {type: 'radio', name: 'backlog', checked: true}),
+          h('span', null, h('b', null, L('새 녹음만 처리 (권장)', 'Only new recordings (recommended)')),
+            h('span', {class: 'help'}, L('기존 녹음은 받지 않아요. 목록은 ‘기존 녹음’ 화면에서 보고, 필요한 것만 골라 받을 수 있어요.', 'Existing recordings are not copied. See them under ‘Older recordings’ and pick any to fetch.')))),
+        h('label', {class: 'option'}, h('input', {type: 'radio', name: 'backlog', disabled: true}),
+          h('span', null, h('b', null, L('기존 녹음도 Mac으로 받아 두기', 'Also copy existing recordings to the Mac')),
+            h('span', {class: 'help'}, L('전체를 한꺼번에 받는 기능은 아직 없어요. ‘기존 녹음’ 화면에서 고른 것만 받을 수 있어요.', 'Fetching everything at once isn\'t available. Only picks from ‘Older recordings’ can be fetched.'))))),
+      h('div', null, btn({small: true, href: '/backlog', label: L('기존 녹음 보기', 'See older recordings')})));
   }
 
   function render() {
+    const f = state.folder && state.folder.state;
+    const paired = state.approved.size > 0 || f === 'awaiting_acceptance' || f === 'connected';
+    const shared = f === 'connected';
+    // Drawn again only when something it shows changed, so a fold the person opened stays open and the keyboard keeps its place.
+    const waited = state.pairing && !paired && (Date.now() - state.started) / 60000 >= 10;
+    const key = JSON.stringify([getLang(), state.pairing, state.folder, !!state.pairError && state.pairError.status, !!state.folderError, [...state.approved], !!state.notice, waited]);
+    if (key === drawn) return;
+    drawn = key;
+    const focused = document.activeElement && content.contains(document.activeElement) ? document.activeElement.getAttribute('data-act') : null;
     replace(content,
-      h('h1', null, L('5. 폰 연결', '5. Phone')),
-      say('ok', L('이 단계가 가장 손이 많이 가요. 폰 그림을 따라 하나씩 해 주세요.', 'This is the most hands-on step. Follow the phone pictures one at a time.'),
+      bar.el,
+      h('h1', null, L('3. 폰 연결', '3. Phone')),
+      say('ok', L('지금 할 단계 하나만 크게 보여 드릴게요.', 'I\'ll show only the step to do now, large.'),
         L('녹음 앱은 그대로 쓰고, 파일을 옮기는 Syncthing-Fork 앱만 있으면 돼요.', 'Keep your recorder app; you only need Syncthing-Fork to move the files.')),
-      pairingPart(), folderPart(), existingPart());
-    const ready = state.folder && state.folder.state === 'connected';
-    footerBar(footer, {step: 5, nextHref: '/setup/6', nextLabel: L('다음: 시험 녹음', 'Next: test run'), nextDisabled: !ready,
-      later: btn({kind: 'ghost', href: '/setup/6?later=5', label: L('나중에 연결하기', 'Connect later')}),
-      why: ready ? null : L('폰에서 폴더 수락을 마치면 다음으로 갈 수 있어요.', 'You can continue once the phone accepts the folder.')});
+      h('div', {class: 'stack'}, pairingPart(paired), folderPart(paired, shared), existingPart(shared)));
+    footerBar(footer, {step: 3, nextHref: '/setup/4', nextLabel: L('다음: 시험 녹음', 'Next: test run'), nextDisabled: !shared,
+      later: btn({kind: 'ghost', href: '/setup/4', label: L('나중에 연결하기', 'Connect later')}),
+      why: shared ? null : L('폰에서 폴더 수락을 마치면 다음으로 갈 수 있어요.', 'You can continue once the phone accepts the folder.')});
     syncEngineControls(content);
+    if (focused) {
+      const again = content.querySelector(`[data-act="${focused}"]`);
+      if (again && !again.disabled) again.focus();
+    }
   }
 
   onLang(render);
-  await poll();
-  setInterval(poll, 3000);
+  await Promise.all([poll(), bar.load()]);
+  every(content, poll);   // the polling ends when this screen is left
 }
 
-// ---- step 6
-export async function step6({content, footer}) {
+// ---- step 4
+export async function step4({content, footer}) {
+  const bar = modelBar();
   const state = {jobs: [], detail: null, providers: [], settings: {}, notice: null};
   const began = Date.now() / 1000;
   let signature = null;
@@ -247,8 +284,8 @@ export async function step6({content, footer}) {
       mood = say('worry', L('처리하지 못했어요.', 'It could not be processed.'));
       body = jobCard(job, view, actions);
     }
-    replace(content, h('h1', null, L('6. 시험', '6. Test run')), mood, state.notice, body);
-    footerBar(footer, {step: 6, next: false,
+    replace(content, bar.el, h('h1', null, L('4. 시험 녹음', '4. Test recording')), mood, state.notice, body);
+    footerBar(footer, {step: 4, next: false,
       finish: group === 'done' ? btn({kind: 'primary', href: '/home', label: L('설정 마치기', 'Finish setup')}) : btn({kind: 'ghost', href: '/home', label: L('시험은 나중에 하고 마치기', 'Skip the test and finish')})});
     syncEngineControls(content);
   }
@@ -269,9 +306,9 @@ export async function step6({content, footer}) {
     }
   });
   setInterval(tick, 1000);
-  await load();
+  await Promise.all([load(), bar.load()]);
 }
 
 export async function mount(ctx) {
-  return ctx.step === 5 ? step5(ctx) : step6(ctx);
+  return ctx.step === 3 ? step3(ctx) : step4(ctx);
 }
