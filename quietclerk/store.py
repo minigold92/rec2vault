@@ -82,6 +82,21 @@ def transaction(con):
         raise
 
 
+def database_file(con):
+    """The file behind a connection ('' for an in-memory database)."""
+    return next(row[2] for row in con.execute('PRAGMA database_list') if row[1] == 'main')
+
+
+def connect_other_thread(path):
+    """A second connection to an existing database for one worker thread: a connection never crosses threads.
+    Same busy timeout and key checks as `connect`; no schema work (the first connection did it)."""
+    con = sqlite3.connect(path, timeout=15, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute('PRAGMA busy_timeout=15000')
+    con.execute('PRAGMA foreign_keys=ON')
+    return con
+
+
 def connect(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

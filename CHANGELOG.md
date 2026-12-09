@@ -1,5 +1,19 @@
 # Changelog / 변경 기록
 
+## Unreleased
+
+### 한국어
+
+- 교정 단계가 60턴 조각을 동시에 여러 개 Codex(및 다른 CLI 엔진)에 보냅니다. 새 설정 `providers.parallel`(설정 화면의 '동시에 보내는 조각 수', 1~4, 기본 3)이 한 번에 몇 조각을 보낼지 정하고, 1이면 이전처럼 하나씩 보냅니다. 조각은 서로 독립이고 결과를 조각 순서로 합치므로 같은 응답이면 `corrected.json`은 순차 실행과 바이트까지 같습니다. 이 값은 결과에 영향이 없어 캐시 키에 넣지 않았고, 바꿔도 끝난 교정을 다시 하지 않습니다. 로그인 만료·도구 사용 감지 같은 치명적 오류가 한 조각에서 나면 아직 시작하지 않은 조각은 보내지 않습니다. 분류·요약은 호출이 하나라 그대로입니다.
+- 근거(2026-12-09, 이 개발 Mac, 합성 문장 2조각 120턴, Codex 한 번씩 측정): 교정 시간이 `providers.parallel = 1`에서 109.4초, `2`에서 56.0초입니다. Mac mini 실측은 이 버전을 배포한 뒤 확인합니다.
+- 내부: 엔진 실행 칸이 파이프라인 호출은 함께, 제공자 점검·도구 차단 시험은 단독으로 쓰도록 바뀌었습니다. 작업 스레드는 DB 연결을 따로 열어 쓰고 호출 번호·조각 지도는 잠금으로 지킵니다.
+
+### English
+
+- The correction stage now sends several 60-turn chunks to Codex (and the other CLI engines) at once. The new setting `providers.parallel` (Settings → Pieces sent at once, 1–4, default 3) sets how many go out together; 1 sends them one after another as before. Chunks are independent and the results are joined in chunk order, so with the same replies `corrected.json` is byte-identical to a sequential run. The value cannot change the result, so it is not part of the cache key: changing it never redoes a finished correction. If one chunk hits a fatal error (sign-in expired, tool use detected), chunks that have not started are not sent. Classification and summarising are one call each and stay as they were.
+- Evidence (2026-12-09, this development Mac, synthetic text, 2 chunks of 60 turns, one Codex run each): correction took 109.4 s with `providers.parallel = 1` and 56.0 s with `2`. The Mac mini measurement follows once this version is deployed.
+- Internal: the engine slot is shared by pipeline calls and held alone by provider checks and tool-block tests. Worker threads open their own database connection; the call numbers and chunk map are guarded by a lock.
+
 ## 0.0.14
 
 ### 한국어

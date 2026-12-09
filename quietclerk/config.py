@@ -36,6 +36,7 @@ DEFAULTS = {'root': str(Path.home() / 'QuietClerk'), 'inbox': None, 'output': No
             'providers.allow_unverified': [], 'providers.ollama.model': '',
             'providers.ollama.endpoint': 'http://127.0.0.1:11434',
             'providers.omp.profile': 'quietclerk', 'providers.codex.effort': 'low', 'providers.codex.speed': 'standard',
+            'providers.parallel': 3,
             'server.port': 0, 'retention.wav_days': 7, 'ui.language': 'en',
             'updates.check': True, 'vocabulary.terms': [], 'vocabulary.replace': [],
             'summary.sections': {}, 'summary.instructions': '',
@@ -199,6 +200,8 @@ def _validate(key, value):
         return result
     if key == 'providers.codex.speed' and value not in ('standard', 'fast'):
         raise SettingsError(key, 'expected standard or fast')
+    if key == 'providers.parallel' and not 1 <= value <= 4:
+        raise SettingsError(key, 'expected 1–4 parallel calls')
     if key == 'since':
         try:
             datetime.strptime(value, '%Y-%m-%d %H:%M')

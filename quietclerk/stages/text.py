@@ -47,7 +47,9 @@ def _turns(ctx, out):
 
 def _correct(ctx, out):
     with _legacy_llm(ctx):
-        texts, notes = postprocess.correct(ctx.load('turns'), _artifact_rows(ctx.load('second_pass')), processing_language(ctx))
+        texts, notes = postprocess.correct(
+            ctx.load('turns'), _artifact_rows(ctx.load('second_pass')), processing_language(ctx),
+            parallel=ctx.settings.get('providers.parallel', config.DEFAULTS['providers.parallel']))
     artifacts.write_json(out, {'texts': texts, 'notes': notes, 'turns_sha256': artifacts.sha256(ctx.paths['turns'])})
 
 

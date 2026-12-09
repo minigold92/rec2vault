@@ -195,3 +195,14 @@ def test_codex_speed_accepts_only_standard_or_fast(tmp_path):
     assert config._validate('providers.codex.speed', 'fast') == 'fast'
     with pytest.raises(config.SettingsError):
         config._validate('providers.codex.speed', 'turbo')
+
+
+def test_providers_parallel_is_one_to_four_and_defaults_to_three(tmp_path):
+    assert config.load(environ={'QC_ROOT': str(tmp_path)}).get('providers.parallel') == 3
+    assert [config._validate('providers.parallel', n) for n in (1, 2, 3, 4)] == [1, 2, 3, 4]
+    for bad in (0, 5, -1, True, '3', 2.0):
+        with pytest.raises(config.SettingsError):
+            config._validate('providers.parallel', bad)
+    path = tmp_path / 'settings.toml'
+    path.write_text('[providers]\nparallel = 2\n')
+    assert config.load(path, {'QC_ROOT': str(tmp_path)}).get('providers.parallel') == 2

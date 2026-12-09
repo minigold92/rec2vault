@@ -330,6 +330,7 @@ S2 역할에 "서버 담당자 자기소개도 혼재"가 붙은 것은 화자 �
 | `providers.consent` | — | 엔진마다 보낼 수 있는 항목 |
 | `providers.local_only` | `false` | 외부 엔진을 모두 막음 |
 | `providers.codex.speed` | `standard` | `fast`는 Codex Fast 모드(약 1.4배 빠름, 구독 사용량 더 씀) |
+| `providers.parallel` | `3` | 교정 조각(60발언)을 엔진에 동시에 몇 개까지 보낼지(1~4. 1이면 하나씩). 결과는 같고 시간만 달라짐 |
 | `updates.check` | `true` | 하루 한 번 GitHub에서 새 버전 확인 |
 | `vocabulary.terms` | — | 잘 들어야 할 이름·용어(최대 200개). `vocabulary` 동의가 있으면 교정 엔진에도 전달 |
 | `vocabulary.replace` | — | 받아쓰기 뒤 로컬에서 적용하는 확정 치환. 예: `{from = "책 마루", to = "책마루"}` |

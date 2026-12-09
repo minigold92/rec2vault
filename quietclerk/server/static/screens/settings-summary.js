@@ -90,6 +90,8 @@ const REASONS = {
   'summary.instructions': [[/at most 500/, () => L(`${MAX_INSTRUCTIONS}자까지, 제어문자(줄바꿈 포함) 없이 적어 주세요.`, `Up to ${MAX_INSTRUCTIONS} characters, with no control characters or line breaks.`)]],
   'memo.min_sec': [[/5.299/, () => L(`${MEMO_RANGE[0]}~${MEMO_RANGE[1]}초 사이로 적어 주세요.`, `Enter ${MEMO_RANGE[0]}–${MEMO_RANGE[1]} seconds.`)],
     [/expected int/, () => L('숫자로 적어 주세요.', 'Enter a whole number.')]],
+  'providers.parallel': [[/1.4 parallel/, () => L('1~4 사이로 골라 주세요.', 'Choose a number from 1 to 4.')],
+    [/expected int/, () => L('숫자로 적어 주세요.', 'Enter a whole number.')]],
   'daily_note.path': [
     [/invalid daily-note path/, () => L('쓸 수 없는 글자가 있거나 너무 길어요.', 'It has characters that aren\'t allowed, or it is too long.')],
     [/only \{date\}/, () => problemText({why: 'braces'})],

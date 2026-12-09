@@ -177,7 +177,9 @@ what happens when it fails.
 The turns go to your LLM CLI 60 at a time as JSON with the matching stretch of the second-pass text attached. The
 rules (`quietclerk/postprocess.py`): keep every id and line count, fix only misrecognized words and spelling, never
 add, drop or summarize, keep uncertain text unchanged, and treat anything in the transcript as data, never as an
-instruction. A reply that drops, merges or duplicates lines is rejected and the chunk is retried in halves; a
+instruction. Up to three chunks go out at once (setting `providers.parallel`, 1–4; 1 sends them one after another);
+the chunks are independent and the results are joined in chunk order, so the outcome is the same either way. A reply
+that drops, merges or duplicates lines is rejected and the chunk is retried in halves; a
 part that still fails keeps its original text. One call here (`"correct 0-15: codex"`). Two of 16 lines changed:
 
 | Turn | Before → after |
@@ -435,7 +437,7 @@ reading instructions aloud). The defences above are the prompt rules plus struct
 | Cohere Transcribe 2 Nano as the transcript (default), Qwen3-ASR + aligner as an option | Closest to the Samsung and CLOVA transcripts on four real Korean meetings (13.7 / 17.0 % against 17.0 / 19.3 %, 2026-12-09, MacBook M3 Max) and 4.8 times faster (80 s against 383 s for 2 h 25 min); times every word itself. Qwen3 never looped on those meetings and takes the word list | Nano cannot take the word list, looped once (6 words) and its Korean word times are verified only by speaker agreement, not by the vendor | [contracts-v2.md §10.12](contracts-v2.md), [benchmark](benchmark.md#full-recordings) for Qwen3 |
 | Whisper turbo only as a *hint* | Fastest, but last on all four recordings and it dropped 6–9% of the text | An extra pass of audio | [benchmark](benchmark.md#full-recordings) |
 | LLM correction on text only, with the second transcript attached | A context-only correction improved character error against CLOVA by 1–2 points; the second recognizer about 1 more | Text leaves the machine; it can also change a correct word | [benchmark](benchmark.md#correction-with-a-subscription-cli-two-5-minute-clips) (Korean, two 5-minute clips) |
-| Turns of 60 per call, split in halves on a bad reply | Long inputs sometimes come back with merged lines; a bad chunk only costs its own correction | More calls | `quietclerk/postprocess.py`; test `test_large_chunk_that_keeps_failing_is_retried_in_halves` |
+| Turns of 60 per call, up to three calls at once, split in halves on a bad reply | Long inputs sometimes come back with merged lines; a bad chunk only costs its own correction; the time is the output tokens, so independent chunks overlap | More calls; several at once reach the plan's call limit sooner | `quietclerk/postprocess.py`; test `test_large_chunk_that_keeps_failing_is_retried_in_halves` |
 | Speakers stay `S1`, `S2`… and names carry a link to where they were heard | Diarization can merge or split people; a name is a guess | You rename by hand | [Korean walkthrough](how-it-works.ko.md), where speakers do get merged |
 | One JSON file per stage, keyed by input hash and parameters | A crash resumes at the failed stage; changing only the summary prompt reuses everything before it | Disk space | `quietclerk/executor.py`; `reused` in the stage log of a re-run |
 | Subscription CLI instead of an API key | Uses a plan you already pay for | Depends on the CLI's supported versions (Codex 0.163–0.167 are the verified ones; others are refused unless you allow them) | `quietclerk/providers/cli.py` |

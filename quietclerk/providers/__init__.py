@@ -3,7 +3,7 @@ import json
 import re
 import threading
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from functools import wraps
 from typing import Protocol
@@ -73,26 +73,118 @@ class Provider(Protocol):
     def complete(self, prompt: str, *, timeout: float) -> Completion: ...
 
 
-_execution_locks = {'cli': threading.RLock(), 'ollama': threading.RLock()}
+class _Slot:
+    """Who may talk to one kind of engine right now.
+
+    Pipeline calls share the slot (up to `limit` at once, unlimited when None); a provider check or tool test
+    needs it alone. A thread that already holds it passes through, so a call may run the status probes it needs.
+    """
+
+    def __init__(self, limit=None):
+        self.limit, self.condition = limit, threading.Condition()
+        self.shared, self.owner, self.depth = 0, None, 0
+        self.mine = threading.local()   # this thread's share depth
+
+    def acquire(self, exclusive, blocking):
+        me = threading.get_ident()
+        with self.condition:
+            if self.owner == me:
+                self.depth += 1
+                return
+            held = getattr(self.mine, 'depth', 0)
+            if held:
+                if exclusive:
+                    raise Busy('provider execution is busy')   # would wait for itself
+                self.mine.depth = held + 1
+                return
+            while self.owner is not None or (self.shared if exclusive else self.limit is not None and self.shared >= self.limit):
+                if not blocking:
+                    raise Busy('provider execution is busy')
+                self.condition.wait()
+            if exclusive:
+                self.owner, self.depth = me, 1
+            else:
+                self.shared += 1
+                self.mine.depth = 1
+
+    def release(self):
+        with self.condition:
+            if self.owner == threading.get_ident():
+                self.depth -= 1
+                if not self.depth:
+                    self.owner = None
+                    self.condition.notify_all()
+                return
+            self.mine.depth -= 1
+            if not self.mine.depth:
+                self.shared -= 1
+                self.condition.notify_all()
+
+
+# CLIs may run side by side (`providers.parallel` bounds the pipeline's own use); a local model serves one at a time.
+_slots = {'cli': _Slot(), 'ollama': _Slot(limit=1)}
 
 
 @contextmanager
-def execution_slot(provider, *, blocking=True):
-    lock = _execution_locks['ollama' if provider.name == 'ollama' else 'cli']
-    if not lock.acquire(blocking=blocking):
-        raise Busy('provider execution is busy')
+def execution_slot(provider, *, blocking=True, exclusive=True):
+    slot = _slots['ollama' if provider.name == 'ollama' else 'cli']
+    slot.acquire(exclusive, blocking)
     try:
         yield
     finally:
-        lock.release()
+        slot.release()
 
 
 def serial_call(method):
+    """Run the engine call inside a shared slot: it waits while a provider check holds the slot alone."""
     @wraps(method)
     def call(provider, *args, **kwargs):
-        with execution_slot(provider):
+        with execution_slot(provider, exclusive=False):
             return method(provider, *args, **kwargs)
     return call
+
+
+def map_in_context(function, items, workers):
+    """`function(item)` for every item, at most `workers` at once, results in item order.
+
+    Each thread runs in a copy of the caller's provider context. The first error to surface stops the items
+    that have not started; those already running finish. A user's exclusion wins over what follows from it,
+    otherwise the error of the earliest item is raised, so the outcome does not depend on thread timing.
+    """
+    items = list(items)
+    if workers <= 1 or len(items) <= 1:
+        return [function(item) for item in items]
+    ctx = _context.get()
+    results, errors, pending, lock = [None] * len(items), {}, iter(range(len(items))), threading.Lock()
+
+    def work():
+        try:
+            while True:
+                with lock:
+                    index = None if errors else next(pending, None)
+                if index is None:
+                    return
+                try:
+                    results[index] = function(items[index])
+                except BaseException as exc:
+                    with lock:
+                        errors[index] = exc
+                    return
+        finally:
+            close = getattr(ctx, 'close_thread', None)
+            if close:
+                close()
+
+    threads = [threading.Thread(target=copy_context().run, args=(work,), name=f'provider-chunk-{n}', daemon=True)
+               for n in range(min(workers, len(items)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if errors:
+        from ..executor import Excluded
+        raise next((e for e in errors.values() if isinstance(e, Excluded)), errors[min(errors)])
+    return results
 
 
 def release_resolved_blocks(con, settings, available=None, *, authenticated=()):
@@ -123,6 +215,7 @@ def release_resolved_blocks(con, settings, available=None, *, authenticated=()):
 
 
 _context = ContextVar('provider_context', default=None)
+_numbering = threading.Lock()   # call numbers and the chunk map of a run
 
 
 @contextmanager
@@ -222,17 +315,18 @@ def complete(prompt, validate=None, *, fields=None, chunk=None, parent_seq=None,
             seq = None
             if ctx:
                 ctx.checkpoint()
-                ctx.call_seq += 1
-                seq = ctx.call_seq
-                if chunk and ctx.current_stage == 'correct':
-                    spans = getattr(ctx, '_provider_chunks', {})
-                    lo, hi = map(int, chunk.split('-'))
-                    enclosing = [(b - a, previous) for (a, b), previous in spans.items()
-                                 if a <= lo and hi <= b and (a, b) != (lo, hi)]
-                    if enclosing:
-                        parent_seq = min(enclosing)[1]
-                    spans.setdefault((lo, hi), seq)
-                    ctx._provider_chunks = spans
+                with _numbering:   # chunk calls may run in several threads
+                    ctx.call_seq += 1
+                    seq = ctx.call_seq
+                    if chunk and ctx.current_stage == 'correct':
+                        spans = getattr(ctx, '_provider_chunks', {})
+                        lo, hi = map(int, chunk.split('-'))
+                        enclosing = [(b - a, previous) for (a, b), previous in spans.items()
+                                     if a <= lo and hi <= b and (a, b) != (lo, hi)]
+                        if enclosing:
+                            parent_seq = min(enclosing)[1]
+                        spans.setdefault((lo, hi), seq)
+                        ctx._provider_chunks = spans
                 ctx.record(store.start_stage, ctx.current_stage, seq=seq,
                            parent_seq=parent_seq or 1, chunk=chunk, provider=provider.name,
                            endpoint_class=endpoint, sent_fields=[])
@@ -245,7 +339,7 @@ def complete(prompt, validate=None, *, fields=None, chunk=None, parent_seq=None,
                     raise NotInstalled(provider.name)
                 if status.logged_in is False:
                     raise AuthExpired(provider.name)
-                with execution_slot(provider):
+                with execution_slot(provider, exclusive=False):
                     if ctx:
                         ctx.checkpoint()
                         ctx.record(store.annotate_stage, ctx.current_stage, seq=seq, sent_fields=sent_fields)

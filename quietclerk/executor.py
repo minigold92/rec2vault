@@ -7,6 +7,7 @@ import errno
 import json
 import logging
 import shutil
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,15 +65,34 @@ class Context:
     current_stage: str = ''
     call_seq: int = 1
 
+    def __post_init__(self):
+        # A connection belongs to the thread that made it. Chunked provider calls run on worker threads,
+        # which write through a connection of their own (`close_thread` ends it with the thread).
+        self._owner, self._database, self._local = threading.get_ident(), store.database_file(self.con), threading.local()
+
+    def _connection(self):
+        if threading.get_ident() == self._owner:
+            return self.con
+        if getattr(self._local, 'con', None) is None:
+            if not self._database:
+                raise RuntimeError('an in-memory database cannot be used from a worker thread')
+            self._local.con = store.connect_other_thread(self._database)
+        return self._local.con
+
+    def close_thread(self):
+        con, self._local.con = getattr(self._local, 'con', None), None
+        if con is not None:
+            con.close()
+
     def checkpoint(self):
-        if not store.checkpoint(self.con, self.job['job_id'], self.run_id, self.boot):
+        if not store.checkpoint(self._connection(), self.job['job_id'], self.run_id, self.boot):
             raise Excluded()
 
     def load(self, stage):
         return json.loads(self.paths[stage].read_text(encoding='utf-8'))
 
     def record(self, method, *args, **kwargs):
-        return method(self.con, self.job['job_id'], self.run_id, self.boot, *args, **kwargs)
+        return method(self._connection(), self.job['job_id'], self.run_id, self.boot, *args, **kwargs)
 
 
 class Executor:

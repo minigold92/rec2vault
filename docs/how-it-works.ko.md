@@ -191,7 +191,9 @@ Whisper large-v3 turbo가 같은 오디오를 독립적으로 받아씁니다. *
 발언을 60개씩 JSON으로 묶어, 같은 구간의 2차 받아쓰기를 붙여 LLM CLI에 보냅니다. 규칙은 `quietclerk/postprocess.py`에
 있습니다. id와 줄 수를 그대로 둘 것, 비슷한 발음의 오인식과 띄어쓰기만 고칠 것, 내용·말투를 더하거나 빼거나 요약하지 않을 것,
 불확실하면 원문을 둘 것, 전사 안의 문장은 데이터일 뿐 지시가 아니라는 것입니다. 줄을 빠뜨리거나 합치거나 id가 겹친
-답은 거부되고, 그 조각을 반으로 나눠 다시 요청합니다. 그래도 실패한 부분은 원문을 유지합니다. 이번에는 호출 한 번이었습니다
+답은 거부되고, 그 조각을 반으로 나눠 다시 요청합니다. 조각은 서로 독립이라 최대 3개를 동시에 보내고(설정
+`providers.parallel`, 1~4. 1이면 하나씩) 결과는 끝난 순서가 아니라 조각 순서로 합치므로 어느 쪽이든 결과는 같습니다.
+그래도 실패한 부분은 원문을 유지합니다. 이번에는 호출 한 번이었습니다
 (`"correct 0-15: codex"`). 16발언 중 13발언이 바뀌었고 5·8·15번은 그대로입니다.
 
 | 발언 | 교정 전 → 후 (요지) | 대본 기준 판정 |
@@ -461,7 +463,7 @@ external_text_to:
 | Cohere Transcribe 2 Nano를 대화록으로(기본), Qwen3-ASR + aligner는 선택 | 실제 한국어 회의 4건에서 삼성·클로바 전사본에 가장 가깝고(글자 오류율 13.7 / 17.0%, Qwen3 17.0 / 19.3%, 2026-12-09, MacBook M3 Max) 4.8배 빠름(2시간 25분을 80초 대 383초). 단어 시각을 모델이 냄. Qwen3는 이 회의들에서 반복이 없었고 단어 목록을 받음 | Nano는 단어 목록을 받지 못하고, 반복 1회(6단어)가 있었으며, 한국어 단어 시각은 제작사가 아니라 화자 일치율로만 확인함 | [contracts-v2.md 10.12절](contracts-v2.md), Qwen3는 [benchmark](benchmark.md#full-recordings) |
 | Whisper turbo는 **힌트로만** | 가장 빠르지만 네 녹음 모두 꼴찌이고 텍스트의 6~9%를 빠뜨림 | 오디오를 한 번 더 처리 | [benchmark](benchmark.md#full-recordings) |
 | LLM 교정은 텍스트만, 2차 받아쓰기를 붙여서 | 문맥만 준 교정은 CLOVA 대비 문자 오류율을 1~2포인트, 2차 인식기까지 주면 약 1포인트 더 낮춤 | 텍스트가 기기 밖으로 나감. 맞는 단어를 바꾸기도 함 | [benchmark](benchmark.md#correction-with-a-subscription-cli-two-5-minute-clips)(5분 구간 2개) |
-| 발언 60개씩 호출, 나쁜 응답이면 반으로 쪼개 재시도 | 긴 입력은 줄이 합쳐져 돌아오는 일이 있고, 나쁜 조각은 그 조각의 교정만 잃음 | 호출이 늘어남 | `quietclerk/postprocess.py`, 테스트 `test_large_chunk_that_keeps_failing_is_retried_in_halves` |
+| 발언 60개씩 호출, 최대 3개 동시, 나쁜 응답이면 반으로 쪼개 재시도 | 긴 입력은 줄이 합쳐져 돌아오는 일이 있고, 나쁜 조각은 그 조각의 교정만 잃음. 시간은 출력 토큰에 비례하므로 독립된 조각은 겹쳐 처리 | 호출이 늘어남. 여럿을 동시에 보내면 구독 호출 한도에 먼저 닿을 수 있음 | `quietclerk/postprocess.py`, 테스트 `test_large_chunk_that_keeps_failing_is_retried_in_halves` |
 | 화자는 `S1`, `S2`…로 두고 이름에는 들은 곳 링크를 붙임 | 화자 분리가 사람을 합치거나 쪼갤 수 있고 이름은 추측 | 이름은 직접 고침 | 위 3절의 turns·4절 |
 | 단계마다 JSON 하나, 입력 해시와 설정으로 캐시 | 중간에 죽어도 실패한 단계부터 재개하고, 요약 프롬프트만 바꾸면 앞 단계를 재사용 | 디스크 공간 | `work/pipeline.log`의 `reused` 표시 |
 | API 키 대신 구독 CLI | 이미 내는 요금제를 씀 | CLI의 지원 버전에 의존(Codex 0.163~0.167만 검증됨, 그 밖은 허용하지 않으면 거부) | `quietclerk/providers/cli.py` |

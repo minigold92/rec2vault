@@ -105,10 +105,26 @@ def _correct_span(turns, alt_words, lo, hi, texts, notes, min_size=8, language='
     notes.append(f'correct {lo}-{hi - 1}: {engine}')
 
 
-def correct(turns, alt_words, language='ko'):
-    texts, notes = [t['text'] for t in turns], []
-    for lo in range(0, len(turns), config.CORRECT_CHUNK_TURNS):
-        _correct_span(turns, alt_words, lo, min(lo + config.CORRECT_CHUNK_TURNS, len(turns)), texts, notes, language=language)
+def correct(turns, alt_words, language='ko', parallel=1):
+    """Correct the turns in chunks of CORRECT_CHUNK_TURNS, at most `parallel` chunks at a time.
+
+    A chunk is independent of the others: its prompt holds only its own turns and the same stretch of the second
+    pass, and a bad reply splits that chunk alone. Texts and notes are joined in chunk order, so the result does not
+    depend on which chunk finished first.
+    """
+    original = [t['text'] for t in turns]
+    spans = [(lo, min(lo + config.CORRECT_CHUNK_TURNS, len(turns))) for lo in range(0, len(turns), config.CORRECT_CHUNK_TURNS)]
+
+    def chunk(span):
+        lo, hi = span
+        texts, notes = list(original), []
+        _correct_span(turns, alt_words, lo, hi, texts, notes, language=language)
+        return texts[lo:hi], notes
+
+    texts, notes = list(original), []
+    for (lo, hi), (fixed, chunk_notes) in zip(spans, llm.map_in_context(chunk, spans, parallel)):
+        texts[lo:hi] = fixed
+        notes.extend(chunk_notes)
     return texts, notes
 
 

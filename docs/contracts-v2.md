@@ -17,7 +17,7 @@
 |---|---|---|---|
 | `quietclerk serve` | 사용자당 1 | HTTP API·웹 화면, 스케줄러, 실행자 | launchd `KeepAlive`(label `local.quietclerk.serve`, 로그 `<root>/logs/launchd.{out,err}`, 설정 `<root>/settings.toml`). 자기 재시작 없음 |
 | 모델 워커 `python -m quietclerk.worker` | 동시에 최대 1 | 화자 분리·언어 감지·받아쓰기·2차 받아쓰기 | 실행자가 자기 프로세스 그룹으로 띄우고 회수 |
-| LLM CLI | 동시에 최대 1 | 교정·분류·요약 | 실행자. 자기 프로세스 그룹 |
+| LLM CLI | 동시에 최대 `providers.parallel`(1~4, 기본 3) | 교정(60턴 조각)·분류·요약 | 실행자. 자기 프로세스 그룹. 분류·요약은 호출 하나라 늘 1개. 도구 차단 시험·제공자 점검은 단독(아래 8.4절) |
 | Ollama HTTP 요청 | 동시에 최대 1 | 같음 | 실행자. 제한 시간에 요청만 취소. Ollama 서버는 건드리지 않음 |
 
 - macOS에서 `serve`는 launchd `ProcessType=Interactive`로 화면·API에 응답한다. HTTP 기반이므로 XPC 기반 `Adaptive` 전환은 쓰지 않는다. 모델 워커·LLM CLI·미디어 도구는 공통 자식 실행 경로에서 `/usr/sbin/taskpolicy -b`로 시작해 기존 Darwin background CPU/I/O 정책을 유지한다. 자식·손자와 프로세스 그룹 종료 규칙은 그대로다. 일회용 selfupdate 작업의 plist는 `Background`를 유지한다.
@@ -221,6 +221,7 @@ CREATE TABLE job_state_since (             -- 10.11절 오래 막힘 지표: 작
 | `providers.omp.profile` | 문자열 | `quietclerk` | — | 다음 실행부터 |
 | `providers.codex.effort` | 문자열 | `low` | — | 다음 실행부터 |
 | `providers.codex.speed` | `standard`·`fast` | `standard` | — | 다음 실행부터. `fast`는 Codex Fast mode(`service_tier="fast"`, `features.fast_mode=true`): 약 1.5배 빠르고 구독 사용량을 2.5배 쓴다. 2026-11-10 Mac mini 실측(같은 요약 요청 3회씩, 중앙값) 보통 15.4초 → 빠르게 10.9초 |
+| `providers.parallel` | 정수 1~4 | 3 | — | 다음 실행부터. 교정 단계가 60턴 조각을 동시에 몇 개까지 제공자에 보낼지. 1이면 조각을 하나씩 차례로 보낸다(이전 동작). 결과에 영향이 없어 correct 캐시 키에 넣지 않는다(4.3절). 분류·요약은 호출이 하나라 해당 없음 |
 | `server.port` | 정수 | 설치 때 빈 포트 | `QC_PORT` | 재시작 |
 | `retention.wav_days` | 정수 | 7 | — | 다음 정리부터 |
 | `ui.language` | `ko`·`en` | 시스템 언어 | — | 즉시 |
@@ -263,6 +264,8 @@ CREATE TABLE job_state_since (             -- 10.11절 오래 막힘 지표: 작
 | classify | correct, source_name | 프롬프트 버전, 정렬된 프로젝트 목록 해시, 노트 출력 언어, 허용 제공자 집합 |
 | summarize | correct, classify | 프롬프트·양식 버전, 노트 출력 언어, 허용 제공자 집합 |
 | note | — | **캐시하지 않음.** 매번 현재 볼트 파일과 병합(7절) |
+
+`providers.parallel`은 위 어느 단계의 params에도 넣지 않는다. 조각은 서로 독립이라(프롬프트에 자기 턴과 같은 구간의 2차 받아쓰기만 들어간다) 같은 응답이면 몇 개를 동시에 보내든 `corrected.json`이 바이트까지 같고, 값을 바꿔도 끝난 교정을 다시 하지 않는다. 시간만 달라지는 설정이기 때문이다(`chunk_turns`는 조각 경계가 프롬프트를 바꾸므로 params에 있다).
 
 재사용 조건: 메타 `ok=true`, inputs 해시 일치, params 일치, 데이터 파일의 해시가 `output_sha256`과 일치. 재사용은 `stage_runs.status='reused'`, `reused_from`, `sent_fields=[]`로 기록한다(과거 외부 전송 이력은 원 실행에 남아 있음).
 
@@ -467,6 +470,10 @@ class Provider(Protocol):
 ### 8.4 호출 방식
 
 - 프롬프트는 stdin. 환경 변수는 PATH, HOME, 제공자 인증에 필요한 것만. 작업 디렉터리는 빈 임시 폴더. 구체적 플래그는 S3 결과로 제공자마다 고정한다. stdin·환경 최소화만으로 무도구라고 주장하지 않는다.
+- **교정 조각 병렬(`providers.parallel`)**: 교정은 상위 60턴 조각을 동시에 최대 N개까지 호출한다(N=1이면 지금까지처럼 하나씩, 호출 스레드에서 그대로). 조각은 N개의 작업 스레드가 순서대로 하나씩 가져가고, 조각 안의 반 쪼개기 재시도는 그 조각 작업 안에서 이전과 똑같이 한다. `texts`·`notes`는 끝난 순서가 아니라 **조각 순서**로 합치므로 순차 실행과 바이트까지 같다. `stage_runs`의 `seq`는 호출 순서가 아니라 부여 순서이며(조각 사이 순서는 시간에 따라 다르다) 유일하고, `parent_seq`는 그 조각 안에서 처음 시도한 호출의 `seq`다.
+  - **공유 상태**: 호출 번호·조각 지도(`ctx.call_seq`, `_provider_chunks`)는 잠금 안에서만 바꾼다. DB 연결은 스레드를 건너지 않는다: 작업 스레드는 같은 DB 파일에 자기 연결을 열어 `checkpoint`·실행 기록을 쓰고 스레드가 끝나면 닫는다(`Context.close_thread`). 제공자 객체는 호출마다 새로 만든다(순서·fallback·동의·로컬 전용·도구 차단 검사·버전 해시 재확인이 호출 안에서 끝나므로 호출 사이에 공유하는 상태가 없다). 실행 파일 해시 캐시는 잠금으로 지킨다.
+  - **실행 칸**: CLI 제공자는 실행 칸을 함께 쓰고(파이프라인 호출은 여러 개 동시에 들어갈 수 있다), 제공자 점검·도구 차단 시험(`execution_slot` 기본값)은 칸을 혼자 써야 한다: 파이프라인 호출이 하나라도 있으면 `Busy`, 점검 중에는 파이프라인 호출이 기다린다. Ollama 칸은 한 번에 하나다(`providers.parallel`과 무관).
+  - **치명적 오류**: 한 조각에서 `Blocked`(로그인 만료 등)·`ToolUseDetected`·`ContextTooLong`·사용자 제외·`LostClaim`처럼 조각 안에서 처리되지 않는 오류가 나면 아직 시작하지 않은 조각은 시작하지 않고, 이미 나간 호출은 끝날 때까지 기다린 뒤 단계가 이전과 같은 방식으로 실패/대기한다. 여러 오류가 겹치면 사용자 제외를 먼저, 아니면 가장 앞 조각의 오류를 올린다(타이밍에 따라 달라지지 않는다). 레이트 리밋은 8.3절 표 그대로(다음 제공자, 안 되면 `LLMError` → 반 쪼개기)이며 병렬이라 해서 다른 규칙을 쓰지 않는다.
 - Ollama: 요청마다 `keep_alive: 0`, 입력에 맞춘 `num_ctx`, 제한 시간에 요청 취소.
 
 ### 8.5 S3 결과 반영 (2026-11-09, `research/cli-no-tool.md`)

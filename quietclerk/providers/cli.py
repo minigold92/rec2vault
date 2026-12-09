@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from . import (AuthExpired, Completion, ContextTooLong, NotInstalled, ProviderEr
 # The whole version string a CLI prints, suffix included: `0.171.0-beta.1` is not `0.171.0`.
 VERSION = re.compile(r'\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]*)?')
 _hashes = {}
+_hash_lock = threading.Lock()
 
 
 def environment():
@@ -40,15 +42,18 @@ def file_identity(path, fresh=False):
     which a user-level process cannot set back. `fresh` always reads the file (the check right before a call)."""
     stat = os.stat(path)
     key = (path, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino)
-    if fresh or key not in _hashes:
+    digest_hex = None if fresh else _hashes.get(key)
+    if digest_hex is None:
         digest = hashlib.sha256()
         with open(path, 'rb') as stream:
             for block in iter(lambda: stream.read(1 << 20), b''):
                 digest.update(block)
-        if len(_hashes) > 32:
-            _hashes.clear()
-        _hashes[key] = digest.hexdigest()
-    return _hashes[key]
+        digest_hex = digest.hexdigest()
+        with _hash_lock:   # calls on several threads share this cache
+            if len(_hashes) > 32:
+                _hashes.clear()
+            _hashes[key] = digest_hex
+    return digest_hex
 
 
 def failure(message):
