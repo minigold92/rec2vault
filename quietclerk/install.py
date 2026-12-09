@@ -34,6 +34,9 @@ from xml.sax.saxutils import escape
 from xml.parsers.expat import ExpatError
 
 LABEL = 'local.quietclerk.serve'
+# Loads (without running) every model the chosen transcription model needs; fails when one is missing.
+VERIFY_MODELS = ('from quietclerk.backends.mlx import MODELS, model_snapshot; from quietclerk.models import selected_repos; '
+                 '[model_snapshot(repo) for repo in selected_repos()]')
 LEGACY_LABEL = 'local.rec.pipeline'
 STOP_WAIT_SEC = 60  # serve finishes or interrupts its current stage on SIGTERM
 SUPPORT = Path.home() / 'Library/Application Support/QuietClerk'
@@ -164,11 +167,11 @@ class MacAdapter:
         self.command([str(venv / 'bin/python'), '-I', '-c',
                       'import mlx.core, starlette, uvicorn, yaml, jinja2; import quietclerk.cli'])
 
-    def check_models(self, venv, source):
-        self.command([str(venv / 'bin/python'), '-I', '-m', 'quietclerk.models', 'prefetch'])
-        self.command([str(venv / 'bin/python'), '-I', '-c',
-                      'from quietclerk.backends.mlx import MODELS, model_snapshot; '
-                      '[model_snapshot(repo) for repo in MODELS.values()]'])
+    def check_models(self, venv, source, settings=None):
+        # `settings` names the installation's settings.toml: the models to fetch follow its `asr.model`.
+        env = {'env': os.environ | {'QC_SETTINGS': str(settings)}} if settings else {}
+        self.command([str(venv / 'bin/python'), '-I', '-m', 'quietclerk.models', 'prefetch'], **env)
+        self.command([str(venv / 'bin/python'), '-I', '-c', VERIFY_MODELS], **env)
 
     def healthy(self, label, support, settings, started):
         deadline = time.monotonic() + 30
@@ -536,7 +539,7 @@ def run(*, upgrading=False, root=None, dry_run=False, adapter=None, legacy_label
             venv.parent.mkdir(parents=True, exist_ok=True)
             adapter.prepare_environment(paths.source, venv)
             point('environment')
-            adapter.check_models(venv, paths.source)
+            adapter.check_models(venv, paths.source, paths.settings)
             point('models')
             settings = migrate_settings(paths, env)
             point('settings')
@@ -713,7 +716,7 @@ def update(*, root=None, dry_run=False, adapter=None, fault=None, **locations):
             venv.parent.mkdir(parents=True, exist_ok=True)
             adapter.prepare_environment(paths.source, venv)
             point('environment')
-            adapter.check_models(venv, paths.source)
+            adapter.check_models(venv, paths.source, paths.settings)
             point('models')
             stopped = True  # Include a partially successful bootout in rollback.
             adapter.unload(LABEL)
@@ -788,6 +791,8 @@ def doctor(*, root=None, adapter=None, home=None, agents=None, legacy_labels=())
     rows = list(adapter.machine_info(root).items())
     cache = Path(os.environ.get('HF_HUB_CACHE', Path(os.environ.get('HF_HOME', home / '.cache/huggingface')) / 'hub'))
     from .backends.mlx import MODELS
+    from .models import configured_asr_model, selected_repos
+    chosen = selected_repos(configured_asr_model({'QC_SETTINGS': str(paths.settings)}))
     for name, repo in MODELS.items():
         snapshots = cache / ('models--' + repo.replace('/', '--')) / 'snapshots'
         try:
@@ -795,7 +800,7 @@ def doctor(*, root=None, adapter=None, home=None, agents=None, legacy_labels=())
             state = 'snapshot present (not load-verified)' if found else 'missing'
         except OSError:
             state = 'unavailable'
-        rows.append((f'model {name}', f'{state}: {snapshots}'))
+        rows.append((f'model {name}', f'{state}: {snapshots}' + ('' if repo in chosen else ' (not used by the chosen transcription model)')))
     for label in (LABEL, *legacy_services(paths, legacy_labels)):
         try:
             state = 'registered' if adapter.registered(label) else 'not registered'

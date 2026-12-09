@@ -849,7 +849,7 @@ def refusals(api):
 def test_word_list_add_remove_and_save_body(harness, lang):
     t = WORDS[lang]
     seen = run_ui(harness, 'vocabAdd', lang=lang, settings=word_settings(lang))
-    assert seen['nav'][3] == t['nav'] == seen['section'] and t['redo'] in seen['intro']   # after Language, before Summary engines
+    assert seen['nav'][4] == t['nav'] == seen['section'] and t['redo'] in seen['intro']   # after Language and the transcription model, before Summary engines
     assert [(f['key'], f['label'], f['help']) for f in seen['fields']] == [
         ('vocabulary.terms', t['terms'], t['terms_help']), ('vocabulary.replace', t['fixes'], t['fixes_help']), ('providers.consent', t['send'], t['send_help'])]
     assert all(t['apply'] in f['tags'] and f['key'] not in f['tags'] and f['tip'] == f['key'] for f in seen['fields'])   # the "next recording" chip; the key is only the label's tooltip
@@ -1437,7 +1437,7 @@ def test_summary_layout_memo_and_daily_note_are_edited_and_saved(find_harness, a
     t = SUM[lang]
     seen = run_ui(find_harness, 'summarySave', lang=lang, settings=word_settings(lang))
     nav = seen['nav']
-    assert nav[3:5] == [WORDS[lang]['nav'], t['nav']] and seen['section'] == t['nav']   # after the word list, before the engines
+    assert nav[4:6] == [WORDS[lang]['nav'], t['nav']] and seen['section'] == t['nav']   # after the word list, before the engines
     assert t['tag'] in seen['fields'][0]['tags'] and all(v['chip'] == t['default'] and not v['rows'] for v in seen['initial'])
     assert [v['name'] for v in seen['initial']] == t['types'] and seen['bar'] == WORDS[lang]['none']
     defaults = {'ko': '안건별 논의 · 결정 사항 · 할 일 · 미해결', 'en': 'Agenda · Decisions · Tasks · Open issues'}[lang]

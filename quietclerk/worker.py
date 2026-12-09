@@ -7,7 +7,7 @@ import wave
 from pathlib import Path
 
 from .backends import BackendUnavailable, AudioDecodeError, ModelMissing, InvalidOutput, validate_output
-from .backends.mlx import MLXBackend, STAGE_MODELS
+from .backends.mlx import MLXBackend, stage_models
 from .language import detect, processing_language, fixed_language
 from .transcript import artifact_rows
 from .backends.quality import apply_replacements, replacements
@@ -69,7 +69,7 @@ def main(argv=None, *, backend_factory=MLXBackend):
         with contextlib.redirect_stdout(sys.stderr):
             backend = backend_factory(settings)
             result = run(args.stage, args.inputs, args.out, settings, backend)
-            roles = STAGE_MODELS[args.stage]
+            roles = stage_models(args.stage, settings)
             if args.stage == 'detect_language' and result['status'] in ('not_run', 'no_speech'):
                 roles = ()
             models = backend.model_ids(roles)

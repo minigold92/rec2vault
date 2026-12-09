@@ -11,7 +11,7 @@ from quietclerk.backends.mlx import MODEL_REVISIONS, model_snapshot
 
 @pytest.fixture
 def hub(tmp_path, monkeypatch):
-    repos = list(models.MODELS.values())
+    repos = models.selected_repos('cohere-nano')   # the default set: diarization, whisper, Cohere Nano
     cached = {}
     downloads = []
     state = SimpleNamespace(free=models.WORKING_BYTES, offline=False, metadata=[])
@@ -54,7 +54,7 @@ def test_all_cached_needs_only_working_reserve_and_reports_present(hub, capsys):
     models.prefetch(app_progress=True)
     assert hub.downloads == []
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert sum('이미 있음' in event['ko'] and 'already present' in event['en'] for event in events) == 4
+    assert sum('이미 있음' in event['ko'] and 'already present' in event['en'] for event in events) == 3
 
 
 def test_partial_cache_counts_only_missing_files_at_pinned_revision(hub):
@@ -83,14 +83,14 @@ def test_cached_models_still_need_processing_floor(hub):
 
 def test_metadata_failure_reserves_full_set_and_logs_fallback(hub, capsys):
     hub.state.offline = True
-    hub.state.free = models.FULL_MODEL_BYTES + models.WORKING_BYTES - 1
-    with pytest.raises(OSError, match='requires 8.00 GB'):
+    hub.state.free = models.FULL_MODEL_BYTES['cohere-nano'] + models.WORKING_BYTES - 1
+    with pytest.raises(OSError, match='requires 5.00 GB'):
         models.prefetch()
     assert hub.downloads == []
-    assert '전체 크기 6 GB' in capsys.readouterr().err
+    assert '전체 크기 3 GB' in capsys.readouterr().err
     hub.state.free += 1
     models.prefetch()
-    assert len(hub.downloads) == 4
+    assert len(hub.downloads) == 3
 
 
 def test_inference_uses_same_pinned_snapshot(hub):

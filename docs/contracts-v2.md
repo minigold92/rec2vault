@@ -211,6 +211,7 @@ CREATE TABLE job_state_since (             -- 10.11절 오래 막힘 지표: 작
 | `language.mode` | `auto`·`ko`·`en` | `auto` | `QC_LANGUAGE` | 다음 실행부터 |
 | `language.default` | `ko`·`en` | 첫 설정 화면 언어 | — | 다음 실행부터 |
 | `notes.output_language` | `same`·`ko`·`en` | `same` | — | 다음 실행부터 |
+| `asr.model` | `cohere-nano`·`qwen3` | `cohere-nano` | — | 다음 실행부터(이미 끝난 작업은 자동으로 다시 하지 않는다). 1차 받아쓰기(transcribe) 모델: Cohere Transcribe 2 Nano(기본) 또는 이전 방식인 Qwen3-ASR + aligner. **Cohere는 단어 목록(hotwords)을 받지 못해** 단어 목록은 2차 받아쓰기와 교정에만 쓰인다(10.12절) |
 | `providers.order` | 목록 | 설치·검증된 제공자 | — | 다음 실행부터 |
 | `providers.local_only` | 불리언 | `false` | `QC_LOCAL_ONLY` | 다음 실행부터 |
 | `providers.consent` | 제공자별 허용 필드 | 비어 있음(8.2절) | — | 다음 실행부터 |
@@ -255,7 +256,7 @@ CREATE TABLE job_state_since (             -- 10.11절 오래 막힘 지표: 작
 | convert | 원본 SHA-256 | 변환 규격(16kHz/mono/s16), ffmpeg 버전, 변환 규칙 버전 |
 | diarize | audio.wav | 모델 ID@revision, 백엔드, 규칙 버전 |
 | detect_language | audio.wav, diarize | 표집 규칙 버전, 모델 ID@revision, 언어 설정(고정이면 단계 자체를 `not_run`) |
-| transcribe | audio.wav, language | 처리 언어, ASR·aligner 모델 ID@revision, 분할 길이, 정렬 인자 |
+| transcribe | audio.wav, language | 처리 언어, 모델 ID@revision(`asr.model`에 따라 Cohere Nano 하나, 또는 ASR·aligner), 분할 길이. Qwen3: 정렬 인자·단어 목록. Cohere: 디코딩 규칙 버전(옵션·재시도 크기), 단어 목록은 넣지 않는다 |
 | second_pass | audio.wav, language | 처리 언어, 모델 ID@revision |
 | turns | transcribe, diarize | 결합 규칙 버전(겹침·간격 1.5초) |
 | correct | turns, second_pass | 프롬프트 버전, 처리 언어, 허용 제공자 집합·순서, 제공자 모델 설정 |
@@ -603,7 +604,7 @@ A1(0.0.3)의 앱 경로는 `--app-manifest <번들 manifest>`·`--app-tools <서
 확인하고, macOS arm64/Python 3.12 목록을 `uv pip --require-hashes --only-binary :all:`로 설치한다.
 CLI 기본 설치·업데이트는 기존 PATH·모델 검사 동작을 그대로 쓴다. 앱만 venv에 복사한 LGPL 도구를
 `QC_FFMPEG`/`QC_FFPROBE` 절대 경로로 plist에 기록한다. 마법사의 uv 확인도 venv 도구의 `QC_UV` 절대 경로를 쓴다.
-모델은 첫 설치에서 받고 업데이트에서는 로컬 스냅샷만 확인한다.
+모델은 첫 설치에서 받고 업데이트에서는 로컬 스냅샷만 확인한다. 새 버전이 필요로 하는 모델이 이 Mac에 없을 때만(예: 이 모델 선택이 생기기 전에 설치한 Mac의 Cohere Nano) 업데이트도 그 없는 모델만 받는다. 있는 모델은 받지 않는다. 받을 모델은 `settings.toml`의 `asr.model`을 따른다(없거나 읽을 수 없으면 기본값).
 업데이트는 인증된 pause → 기존 작업 종료 대기 → 기존 update/rollback →
 원래 pause 상태 복원이다. 강제 종료 복구용 `app-transaction.json`은 서비스/기록만 복구하며,
 업데이트에서 DB·설정·노트는 되돌리지 않는다. 상세 상태/실패/트러스트 경계는 앱 계약 7절이다.
@@ -613,7 +614,7 @@ CLI 기본 설치·업데이트는 기존 PATH·모델 검사 동작을 그대�
 ### 10.3 워커 프로토콜
 
 - 인자: `--run-settings <실행 설정 JSON 경로>`(읽기 전용) `--stage <이름>` `--in <입력>`… `--out <출력>`. 워커는 환경 변수로 설정을 다시 합성하지 않는다.
-- stdout: 줄마다 JSON 이벤트 `{"type":"progress"}`, 마지막에 `{"type":"result","models":{"asr":"id@rev","aligner":"id@rev"},"output":"<경로>"}`. 라이브러리 로그는 stderr.
+- stdout: 줄마다 JSON 이벤트 `{"type":"progress"}`, 마지막에 `{"type":"result","models":{"cohere_nano":"id@rev"},"output":"<경로>"}`(transcribe 모델은 `asr.model`을 따른다. `qwen3`이면 `{"asr":"id@rev","aligner":"id@rev"}`). 라이브러리 로그는 stderr.
 - 출력 규칙: 시간은 유한한 초, `0 ≤ start ≤ end ≤ duration`, 단어는 시작 시각 순(같으면 출력 순), 빈 텍스트 단어는 버림, 위반이면 `InvalidOutput`(재시도 가능 1회 후 실패). 단 녹음 끝을 **0.5초 이내**로 넘는 시각은 `duration`으로 맞춘다(정렬기 반올림 오차). 그 이상은 위반. 단어 시작이 앞 단어보다 **0.1초 이내**로 앞서면 앞 단어 시작으로 맞춘다(실제 56분 회의에서 구간 경계마다 0.02초 역행, 2026-11-10). 그 이상 역행은 위반.
 - 받아쓰기 분할: 길이를 `n = ceil(duration / 60)` 조각으로 **균등 분할**(조각 길이 = duration / n, 최대 60초). 끝에 1초짜리 조각이 생기면 모델이 없는 말을 만들어 내는 것이 합성 영어 61초 표본에서 관찰됐기 때문(2026-11-10, C 묶음). 분할 규칙 버전을 transcribe 캐시 params에 넣는다.
 - 오류는 종료 코드와 마지막 stderr JSON `{"error":"ModelMissing"|"BackendUnavailable"|"AudioDecodeError"|"InvalidOutput", "detail":…}`. 공통 계층이 재시도 가능 여부를 정한다(앞 셋은 불가).
@@ -708,7 +709,7 @@ CLI 기본 설치·업데이트는 기존 PATH·모델 검사 동작을 그대�
 
 ### 10.7 유사 프로젝트에서 가져온 1차 품질 묶음 (2026-11-10, `docs/research/peers-*.md`)
 
-- 설정: `vocabulary.terms`(최대 200개, 1~40자, 제어문자 금지, 중복 제거)는 Qwen3-ASR 편향·Whisper `initial_prompt`(합쳐 2048자 이내, 지시문·구분자 형태 낱말은 ASR 편향에서 제외)와 교정 프롬프트의 철자 목록에 쓴다. `vocabulary.replace`(`[{from,to}]`, 최대 200개, 양쪽 1~40자, 같은 `from`에 다른 `to`는 거부)는 받아쓰기 직후 로컬에서만 적용하는 확정 치환이다. 한국어 낱말 경계(시작·공백·문장부호, 뒤 조사 허용)를 지킨다.
+- 설정: `vocabulary.terms`(최대 200개, 1~40자, 제어문자 금지, 중복 제거)는 Qwen3-ASR 편향(`asr.model = qwen3`일 때만. Cohere는 단어 목록을 받지 못한다, 10.12절)·Whisper `initial_prompt`(합쳐 2048자 이내, 지시문·구분자 형태 낱말은 ASR 편향에서 제외)와 교정 프롬프트의 철자 목록에 쓴다. `vocabulary.replace`(`[{from,to}]`, 최대 200개, 양쪽 1~40자, 같은 `from`에 다른 `to`는 거부)는 받아쓰기 직후 로컬에서만 적용하는 확정 치환이다. 한국어 낱말 경계(시작·공백·문장부호, 뒤 조사 허용)를 지킨다.
 - 동의 필드 `vocabulary`: 단어장이 엔진 프롬프트에 들어갈 때만 필요하다. 동의 없는 엔진에는 단어장 없이 보낸다(차단하지 않음). 보낸 경우 `sent_fields`에 남는다.
 - 산출물 형식: `asr.json`·`alt.json`은 `{words, dropped, replaced}`, `diarize.json`은 `{segments, speaker_review}`. 예전 목록 형식 캐시는 다시 쓰지 않고 `transcript.artifact_rows`로 둘 다 읽는다.
 - 받아쓰기 안전망: 청크 토큰 상한(Qwen `ceil(초×16)+32`, Whisper 창당 최대 224 — Whisper 기본값. 448은 시작 토큰·프롬프트와 합쳐 문맥을 넘어 디코딩이 깨졌다(실제 녹음 2건, 2026-11-10)), 반복 루프는 1회 재시도 후 잘라내고, 무음·저에너지 구간의 알려진 환각 문구는 제거한다. 지운 것은 `dropped[{start,end,text,why}]`.
@@ -796,3 +797,26 @@ CLI 기본 설치·업데이트는 기존 PATH·모델 검사 동작을 그대�
 **ops 이벤트**: `job_done`, `job_failed`(기존), `tool_check_passed`, `tool_check_retry`, `tool_check_failed`(`--kind error`, 제공자·버전·이유 코드만), `jobs_stuck`(`--kind error`). 이벤트·서비스 로그에는 파일 이름을 넣지 않고 작업 ID와 이유 코드만 쓴다(`job_done`은 작업 ID, `job_failed`는 `작업 ID: 이유 코드`, 시작 로그는 작업 ID). `jobs_stuck`는 `stuck_jobs`가 0에서 양수로 바뀔 때 한 번만 낸다(직전 값은 `meta.stuck_jobs`에 있어 재시작해도 다시 내지 않는다). 메시지는 건수와 이유 코드만 담는다(예: `7건 (no_verified_provider:7)`). 파일 이름·제목·본문은 넣지 않는다.
 
 **화면**: 홈의 '확인해 주세요' 카드는 `stuck_hours`가 있는 작업에 '○시간째'(영문 '○ h and counting')를 보이고, 로그인·노트 이행 묶음 카드는 가장 오래 기다린 건의 시간을 붙인다. 진전 없이 오래 `queued`인 작업도 이 목록에 올라온다. 설정 화면 Codex 카드는 8.5절 표시를 쓴다.
+
+### 10.12 받아쓰기 모델 선택: Cohere Transcribe 2 Nano (2026-12-09)
+
+배경: 1차 받아쓰기(Qwen3-ASR + aligner)가 50분대 회의에서 약 390초로 transcribe 단계 중 가장 느렸다. 같은 클립을 이 MacBook(M3 Max, mlx-audio 0.6.10, 단어 목록 없이)에서 비교했다. CER은 **삼성·클로바 전사본 대비, 회의 4개(2시간 25분) 평균**이며 정답이 아니라 의사 정답이다.
+
+| 모델 | CER 클로바 / 삼성 | 반복 루프 | 4개 총 처리 |
+|---|---|---|---|
+| Cohere Transcribe 2 Nano 8bit | 13.7 / 17.0% | 1회(6단어) | 80초 |
+| Cohere Transcribe 2 8bit | 14.2 / 18.6% | 5회(최장 509단어) | 130초 |
+| Qwen3-ASR + aligner(이전) | 17.0 / 19.3% | 0 | 383초 |
+| Whisper large-v3 turbo(2차) | 20.5 / 24.2% | 1회(223단어) | 약 12분 |
+
+Mac mini(M4 16GB) 56분 회의: Nano 39초·3.4GB, Cohere 2 106초·5.1GB. Nemotron 화자를 단어 시간으로 배정한 화자 일치율은 세 모델이 비슷했다(0.78~0.95).
+
+- **설정** `asr.model`: `cohere-nano`(기본) 또는 `qwen3`. 설정 화면 '받아쓰기 모델'에서 고른다. 바꿔도 이미 끝난 작업은 자동으로 다시 하지 않는다. 다음 처리나 '처음부터 다시'부터 새 모델을 쓴다.
+- **모델·재사용**: Nano는 `mlx-community/cohere-transcribe-2.0-nano-8bit@a672c2ff33b580749bd81473b4526a1a0b021e9f`(MODELS 역할 `cohere_nano`). transcribe가 쓰는 역할은 `cohere-nano`면 `(cohere_nano)`, `qwen3`이면 `(asr, aligner)`다(다른 단계는 그대로). 실행 기록의 모델 ID와 4.3절 캐시 키에 역할·revision이 들어 있어, 모델이 바뀌면 transcribe와 그 산출물을 입력으로 하는 turns 이후는 재사용하지 않고, diarize·detect_language·second_pass는 재사용한다. Qwen3 선택의 캐시 키는 이 설정이 생기기 전과 같아 예전 산출물을 그대로 다시 쓴다.
+- **Cohere 디코딩 규칙**(규칙 버전 1): 기존과 같은 60초 균등 조각, `language='ko'|'en'`(`auto` 안 씀: 언어 라벨을 돌려주지 않는다), `transcript_mode='verbatim'`, `word_timestamps=True`(단어 시각은 모델이 낸다), `max_tokens`는 포트가 35초 창마다 세므로 `token_limit(min(초, 35))`. 침묵 검사·`clean_rows`·`smooth_order`·`validate_output`·`dropped` 기록은 Qwen3 경로와 같다. 출력은 `{words, dropped}`.
+- **반복**: 조각에 반복 루프가 있으면 그 조각을 15초 이하 하위 조각으로 나눠 **1회** 다시 받아쓴다. 그래도 반복이면 반복 구간을 `dropped`(`repetition`)로 옮긴다. 토큰 한도에 닿으면 마지막 세그먼트를 `dropped`(`token_cap`)로 옮긴다.
+- **정렬 오류**: mlx-audio의 정렬 `ValueError`(예: `Not enough audio frames for the transcript's CTC labels`)는 호출 전체를 잃는다(실측: 전체 회의 F3의 35초 조각 하나가 같은 낱말을 1,703자 반복해 발생). 텍스트를 버리지 않는다: ① 그 조각을 15초 이하 하위 조각으로 다시 받아쓰고, ② 하위 조각도 정렬이 안 되면 정렬 없이 다시 받아써 **세그먼트 시간 하나짜리 행**으로 남긴다. 정렬과 무관한 `ValueError`(지원하지 않는 언어, 단어 시각 머리 없음 등)는 삼키지 않고 `InvalidOutput`이 된다. 워커는 `QC_ASR_NOTE reason=… chunk=…` 줄(이유 코드와 위치만, 회의 내용 없음)을 stderr에 쓰고, 단계가 `작업 ID`와 함께 엔진 로그에 옮긴다.
+- **단어 목록 한계(한 줄)**: Cohere는 단어 목록·프롬프트를 받지 못해, `asr.model = cohere-nano`에서 `vocabulary.terms`는 2차 받아쓰기와 교정에만 쓰이고 transcribe 캐시 키에도 들어가지 않는다(`vocabulary.replace`의 확정 치환은 그대로 적용). 다른 한계: 화자 분리 없음(Nemotron이 함), 단어 시각의 공식 검증은 en·fr·nl뿐(한국어는 위 화자 일치율로 실용 수준을 확인).
+- **내려받기**: 받을 모델은 선택에 따라 달라진다. Cohere Nano 선택은 diarize·whisper·Nano(약 2.38GB, Nano 0.57GB), Qwen3 선택은 diarize·whisper·ASR·aligner(약 5.56GB, ASR+aligner 3.74GB). `python -m quietclerk.models prefetch [--asr cohere-nano|qwen3]`(생략하면 `settings.toml`의 `asr.model`)가 그 모델만 받는다. 메타데이터를 못 읽으면 선택에 따라 3GB·6GB를 상한으로 보수 점검한다. 설치 마법사 2단계와 앱 설치 문구는 기본 선택(약 2.4GB) 기준이고 Qwen3 크기를 함께 적는다. Hugging Face 캐시가 일부 파일만 받아 둔 스냅샷은 `local_files_only`로 열리지 않으므로(실측: 다른 도구가 받은 Nano 스냅샷에서 `README.md`·`.gitattributes` 없음) prefetch가 빠진 파일을 채운다.
+- **의존성**: `mlx-audio`를 0.6.4에서 0.6.10으로 올렸다(Cohere 포트가 필요). `mlx-whisper==0.4.3`은 그대로. Nemotron 화자 분리·Qwen3·Whisper 경로는 이 MacBook에서 5분 클립으로 올린 뒤에도 돈다(10.12 인수: `docs/acceptance-v2.md`).
+

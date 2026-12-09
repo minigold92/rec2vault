@@ -1,5 +1,25 @@
 # Changelog / 변경 기록
 
+## Unreleased
+
+### 한국어
+
+- 받아쓰기 모델을 고를 수 있습니다. 새 설정 `asr.model`(설정 화면의 '받아쓰기 모델')의 기본값은 **Cohere Transcribe 2 Nano**이고, 이전 방식인 Qwen3-ASR + aligner(`qwen3`)도 고를 수 있습니다. 이미 끝난 녹음은 자동으로 다시 하지 않고, 바꾼 뒤 처리하는 녹음과 '처음부터 다시'부터 새 모델을 씁니다. 모델이 바뀌면 받아쓰기와 그 뒤 단계만 다시 하고, 화자 분리·언어 감지·2차 받아쓰기는 다시 쓰입니다.
+- 근거(2026-12-09, MacBook M3 Max, 같은 한국어 전체 회의 4개 2시간 25분, 단어 목록 없이): 삼성·클로바 전사본 대비 글자 오류율(회의 4개 평균, 클로바 / 삼성)은 Nano 13.7 / 17.0%, Qwen3 17.0 / 19.3%이고 처리 시간은 80초 대 383초입니다. 전사본은 정답이 아닙니다. Mac mini 56분 회의 실측은 39초, 메모리 3.4GB. Nano는 반복 루프가 1회(6단어) 있었습니다. Qwen3는 0회입니다.
+- Cohere는 단어 목록을 받지 못합니다. Nano를 쓰면 단어 목록은 2차 받아쓰기와 교정에만 쓰입니다(`qwen3`는 받아쓰기에도 씁니다).
+- 반복이 나온 조각은 15초 이하로 나눠 한 번 다시 받아쓰고, 그래도 반복이면 반복 구간을 `dropped`로 옮깁니다. 단어 시각 계산 오류(`Not enough audio frames for the transcript's CTC labels`)가 나면 그 조각을 더 작게 나눠 다시 받아쓰고, 그래도 시각을 못 구하면 텍스트를 버리지 않고 세그먼트 길이의 행 하나로 남깁니다. 로그에는 작업 ID와 이유 코드만 남깁니다.
+- 내려받을 모델이 선택에 따라 달라집니다. 기본은 3개 약 2.4GB(Nano 0.57GB), Qwen3는 4개 약 5.6GB(ASR+aligner 3.74GB)입니다. `python -m quietclerk.models prefetch [--asr cohere-nano|qwen3]`와 설치 마법사·앱 설치 문구가 이에 맞습니다. 앱 업데이트는 이 버전이 필요로 하는데 이 Mac에 없는 모델만 받습니다.
+- `mlx-audio`를 0.6.4에서 0.6.10으로 올렸습니다(Cohere 포트가 필요).
+
+### English
+
+- The transcription model is a choice. The new setting `asr.model` (Settings → Transcription model) defaults to **Cohere Transcribe 2 Nano**; the earlier Qwen3-ASR + aligner is `qwen3`. Finished recordings are not redone automatically; recordings processed after the change and "Redo from scratch" use the new model. A change redoes transcription and what follows it; diarization, language detection and the second pass are reused.
+- Evidence (2026-12-09, MacBook M3 Max, the same four full Korean meetings, 2 h 25 min, no word list): character error against the Samsung and CLOVA transcripts (averages over the four meetings, CLOVA / Samsung) is 13.7 / 17.0 % for Nano and 17.0 / 19.3 % for Qwen3, in 80 s against 383 s. The transcripts are not ground truth. On the Mac mini, a 56-minute meeting took 39 s and 3.4 GB. Nano had one repetition loop (6 words); Qwen3 had none.
+- Cohere cannot take a word list. With Nano the word list reaches only the second pass and the correction (`qwen3` also uses it while transcribing).
+- A chunk with a repetition loop is decoded once more in pieces of 15 s or less; if the repetition remains, it is moved to `dropped`. When word timing fails (`Not enough audio frames for the transcript's CTC labels`) the chunk is decoded again in smaller pieces, and if timing still fails the text is kept as one row spanning its segment instead of being lost. Logs carry only the job ID and a reason code.
+- What is downloaded follows the choice: three models, about 2.4 GB by default (Nano 0.57 GB), four models, about 5.6 GB with Qwen3 (ASR + aligner 3.74 GB). `python -m quietclerk.models prefetch [--asr cohere-nano|qwen3]`, the setup wizard and the app installer texts match. An app update downloads only a model this version needs and this Mac lacks.
+- `mlx-audio` goes from 0.6.4 to 0.6.10 (the Cohere port needs it).
+
 ## 0.0.13
 
 ### 한국어

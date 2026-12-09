@@ -53,7 +53,8 @@ does the same job with hardware you probably own:
 - **Guarded transcription.** Repeat loops and phrases models invent in silence are cut and listed;
   a word list of your names and terms steers recognition and fixes known mishearings.
 - **Speakers and timestamps.** Local diarization (NVIDIA Nemotron 3) and transcription
-  (Qwen3-ASR 1.7B with word alignment, plus a Whisper second pass) on Apple Silicon via MLX.
+  (Cohere Transcribe 2 Nano with word times, or Qwen3-ASR 1.7B with word alignment; plus a Whisper second
+  pass) on Apple Silicon via MLX.
 - **Short, checkable minutes.** Key summary, decisions, open issues and tasks with owner and
   deadline. Every sentence ends with links like `[[#^t12|01:23]]` to the transcript line it came
   from, so you can check it in seconds. Owners, deadlines and numbers are then checked against those
@@ -137,11 +138,23 @@ Measured on a **Mac mini M4 (16 GB)** with real Korean work meetings
 | Speakers | 0.78–0.94 frame agreement; meetings with many speakers are the weak spot |
 
 There is no human ground truth for these recordings, so the accuracy numbers are relative to
-commercial services, not absolute. Summary quality has been judged only by the author.
+commercial services, not absolute. Summary quality has been judged only by the author. The table above was
+measured with Qwen3-ASR, the transcription model before 2026-12-09.
+
+**Transcription model** (setting `asr.model`, in Settings → Transcription model). Measured 2026-12-09 on a
+MacBook (M3 Max) with the same four full Korean meetings (2 h 25 min in total), no word list. Distance is the
+character error against the Samsung and CLOVA transcripts of those meetings (averages over the four meetings), which are not ground truth:
+
+| Model | Distance to CLOVA / Samsung | Repetition loops | Time for the four meetings | Download |
+|---|---|---|---|---|
+| Cohere Transcribe 2 Nano (default) | 13.7 / 17.0 % | 1 (6 words) | 80 s | 0.57 GB |
+| Qwen3-ASR + aligner (`qwen3`) | 17.0 / 19.3 % | 0 | 383 s | 3.74 GB |
+
+Nano cannot take a word list: with it, the word list reaches only the second pass and the correction.
 
 ## Requirements
 
-- **An Apple Silicon Mac** that stays on and logged in (16 GB tested). About 6 GB of disk for models.
+- **An Apple Silicon Mac** that stays on and logged in (16 GB tested). About 2.4 GB of disk for models (5.6 GB if you choose Qwen3).
 - **Homebrew** with `uv` and `ffmpeg`: `brew install uv ffmpeg`
 - **A summary engine:** [Codex CLI](https://github.com/openai/codex) (tested daily) or
   [Claude Code](https://docs.anthropic.com/en/docs/claude-code), logged in with your subscription.
@@ -208,7 +221,7 @@ rm -rf ~/QuietClerk "$HOME/Library/Application Support/QuietClerk"
 
 The [Releases](https://github.com/minigold92/rec2vault/releases) page has a menu bar app that
 **installs the engine on first open**, without Terminal or Homebrew. Choose **Agree and install engine**:
-it checks Apple Silicon, macOS 14+, an internet connection and 8GB free (engine ~2GB + models ~6GB),
+it checks Apple Silicon, macOS 14+, an internet connection and enough free disk (engine ~2GB + models ~2.4GB, ~5.6GB with Qwen3),
 shows installation stages/model completions and elapsed time, then opens the setup wizard.
 The engine starts at login and keeps running after you quit the app. An existing CLI installation
 is reused, not replaced. App-owned engines follow the bundled engine version/dependency lock using
@@ -378,8 +391,8 @@ Pieces of this exist elsewhere; this combination did not turn up in a search on 
 
 ## License
 
-MIT for this code. The models keep their own licenses: Qwen3-ASR and Qwen3-ForcedAligner
-(Apache-2.0), NVIDIA Nemotron 3 Diarization (OpenMDW-1.1), Whisper (MIT).
+MIT for this code. The models keep their own licenses: Cohere Transcribe 2 Nano (Apache-2.0),
+Qwen3-ASR and Qwen3-ForcedAligner (Apache-2.0), NVIDIA Nemotron 3 Diarization (OpenMDW-1.1), Whisper (MIT).
 
 Samsung and Galaxy are trademarks of Samsung Electronics. This project is not affiliated with any
 recorder or AI vendor.

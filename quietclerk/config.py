@@ -30,7 +30,7 @@ MAX_EXTRA_INBOXES = 8
 LIST_SEPARATOR = os.pathsep   # QC_EXTRA_INBOXES is a PATH-style list; a path with ':' in it can only be set in settings.toml
 DEFAULTS = {'root': str(Path.home() / 'QuietClerk'), 'inbox': None, 'output': None, 'extra_inboxes': [],
             'since': '', 'min_duration_sec': 300, 'stable_sec': 60,
-            'language.mode': 'auto', 'language.default': 'en',
+            'language.mode': 'auto', 'language.default': 'en', 'asr.model': 'cohere-nano',
             'notes.output_language': 'same', 'providers.order': [],
             'providers.local_only': False, 'providers.consent': {},
             'providers.allow_unverified': [], 'providers.ollama.model': '',
@@ -40,6 +40,7 @@ DEFAULTS = {'root': str(Path.home() / 'QuietClerk'), 'inbox': None, 'output': No
             'updates.check': True, 'vocabulary.terms': [], 'vocabulary.replace': [],
             'summary.sections': {}, 'summary.instructions': '',
             'memo.enabled': False, 'memo.min_sec': 10, 'daily_note.path': '', 'alerts.stuck_hours': 12}
+ASR_MODELS = ('cohere-nano', 'qwen3')   # first = default; roles and downloads are in backends.mlx
 PROVIDERS = ('codex', 'claude', 'gemini', 'ollama', 'omp')
 
 
@@ -152,6 +153,8 @@ def _validate(key, value):
                'notes.output_language': ('same', 'ko', 'en'), 'ui.language': ('ko', 'en')}
     if key in options and value not in options[key]:
         raise SettingsError(key, 'invalid language')
+    if key == 'asr.model' and value not in ASR_MODELS:
+        raise SettingsError(key, 'expected cohere-nano or qwen3')
     if key == 'summary.sections':
         types = {'meeting', 'status_update', 'presentation', 'lecture', 'one_on_one', 'brainstorm', 'other'}
         if set(value) - types:

@@ -129,9 +129,14 @@ in settings skips this stage.
 [{"start": 0.0, "end": 0.24, "text": "Hi"}, {"start": 0.24, "end": 0.96, "text": "everyone"}, {"start": 1.12, "end": 1.36, "text": "Let's"}, …, {"start": 1.92, "end": 2.72, "text": "ArborBikes"}, …]
 ```
 
-Qwen3-ASR 1.7B (8-bit) transcribes in chunks of at most 60 s; Qwen3-ForcedAligner 0.6B then finds when each word
-was spoken. Output has no punctuation. Word times are what make the next stage and the clickable citations in
-the note possible. Note `ArborBikes`: the script says *Harbor Bikes*.
+By default (setting `asr.model = "cohere-nano"`) Cohere Transcribe 2 Nano (8-bit) transcribes in chunks of at most
+60 s and times every word itself. If a chunk loops on one phrase, it is decoded again once in pieces of 15 s or less;
+if the repetition survives, it is cut and listed. If the word timing of a piece fails, the piece is decoded again in
+smaller pieces, and what still cannot be timed is kept as one row spanning its segment, never dropped. Nano takes no
+word list, so the word list only reaches the second pass and the correction. The earlier choice (`asr.model = "qwen3"`)
+is Qwen3-ASR 1.7B in chunks of at most 60 s plus Qwen3-ForcedAligner 0.6B for the word times; it does use the word
+list. The sample output above was made with Qwen3. Output has no punctuation. Word times are what make the next stage
+and the clickable citations in the note possible. Note `ArborBikes`: the script says *Harbor Bikes*.
 
 ### second_pass: a second opinion
 
@@ -427,7 +432,7 @@ reading instructions aloud). The defences above are the prompt rules plus struct
 | Decision | Reason | Cost | Evidence |
 |---|---|---|---|
 | Diarization and transcription run **locally** | Audio never leaves your devices; no per-minute quota | Needs an Apple Silicon Mac; ~5 GB of model weights | Peak memory 5.1 GB, one hour of audio ≈ 7 min ([benchmark](benchmark.md#full-recordings)) |
-| Qwen3-ASR + aligner as the transcript | Steadiest of the local candidates; never skipped audio on four real Korean meetings; gives word times | Slower than Whisper | [benchmark](benchmark.md#full-recordings) |
+| Cohere Transcribe 2 Nano as the transcript (default), Qwen3-ASR + aligner as an option | Closest to the Samsung and CLOVA transcripts on four real Korean meetings (13.7 / 17.0 % against 17.0 / 19.3 %, 2026-12-09, MacBook M3 Max) and 4.8 times faster (80 s against 383 s for 2 h 25 min); times every word itself. Qwen3 never looped on those meetings and takes the word list | Nano cannot take the word list, looped once (6 words) and its Korean word times are verified only by speaker agreement, not by the vendor | [contracts-v2.md §10.12](contracts-v2.md), [benchmark](benchmark.md#full-recordings) for Qwen3 |
 | Whisper turbo only as a *hint* | Fastest, but last on all four recordings and it dropped 6–9% of the text | An extra pass of audio | [benchmark](benchmark.md#full-recordings) |
 | LLM correction on text only, with the second transcript attached | A context-only correction improved character error against CLOVA by 1–2 points; the second recognizer about 1 more | Text leaves the machine; it can also change a correct word | [benchmark](benchmark.md#correction-with-a-subscription-cli-two-5-minute-clips) (Korean, two 5-minute clips) |
 | Turns of 60 per call, split in halves on a bad reply | Long inputs sometimes come back with merged lines; a bad chunk only costs its own correction | More calls | `quietclerk/postprocess.py`; test `test_large_chunk_that_keeps_failing_is_retried_in_halves` |

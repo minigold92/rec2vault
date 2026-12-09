@@ -86,7 +86,7 @@ To exercise the real models on an Apple Silicon Mac, process a demo recording in
 mkdir -p /tmp/qc-try/inbox && cp "docs/examples/demo-meeting-en/Recording 261112_140000.m4a" /tmp/qc-try/inbox/
 cp docs/examples/demo-meeting-en/settings.toml /tmp/qc-try/
 QC_ROOT=/tmp/qc-try QC_SETTINGS=/tmp/qc-try/settings.toml \
-  uv run --python 3.12 --no-project --with pyyaml --with "mlx-audio==0.6.4" --with "mlx-whisper==0.4.3" \
+  uv run --python 3.12 --no-project --with pyyaml --with "mlx-audio==0.6.10" --with "mlx-whisper==0.4.3" \
   --with soundfile --with numpy --with soynlp python -m quietclerk.tick
 ```
 

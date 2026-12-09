@@ -124,7 +124,7 @@ def test_model_download_restart_reuses_completed_files_and_reports_each_model(tm
     import types
     downloaded = []
     calls = []
-    repos = list(models.MODELS.values())
+    repos = models.selected_repos('cohere-nano')
     interrupted = [True]
     def snapshot(repo, **kwargs):
         assert not kwargs.get('force_download', False)
@@ -139,7 +139,7 @@ def test_model_download_restart_reuses_completed_files_and_reports_each_model(tm
         return str(cached)
     monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(snapshot_download=snapshot))
     monkeypatch.setitem(sys.modules, 'huggingface_hub.constants', types.SimpleNamespace(HF_HUB_CACHE=str(tmp_path)))
-    monkeypatch.setattr(models, 'download_sizes', lambda: dict.fromkeys(repos, 1))
+    monkeypatch.setattr(models, 'download_sizes', lambda *args: dict.fromkeys(repos, 1))
     monkeypatch.setattr(models.shutil, 'disk_usage', lambda path: SimpleNamespace(free=10_000_000_000))
     with pytest.raises(OSError):
         models.prefetch(app_progress=True)
@@ -147,7 +147,7 @@ def test_model_download_restart_reuses_completed_files_and_reports_each_model(tm
     assert downloaded == repos
     assert calls.count(repos[0]) == 2
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert any('4/4 complete' in event['en'] for event in events)
+    assert any('3/3 complete' in event['en'] for event in events)
 
 
 def test_killed_first_install_recovers_private_journal_before_retry(tmp_path, monkeypatch):

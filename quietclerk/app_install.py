@@ -121,13 +121,24 @@ class AppAdapter(install.MacAdapter):
         self.command([str(venv / 'bin/python'), '-I', '-c',
                       'import mlx.core, starlette, uvicorn, yaml, jinja2; import quietclerk.cli'])
 
-    def check_models(self, venv, source):
-        stage('없는 모델만 받습니다(최대 약 6GB)', 'Downloads only missing model files (up to about 6 GB)')
+    def check_models(self, venv, source, settings=None):
+        stage('없는 모델만 받습니다(기본 약 2.4GB, Qwen3 선택 시 약 5.6GB)',
+              'Downloads only missing model files (about 2.4 GB; about 5.6 GB with Qwen3)')
+        env = {'env': os.environ | {'MACOSX_DEPLOYMENT_TARGET': '14.0', 'QC_SETTINGS': str(settings)}} if settings else {}
+        python = str(venv / 'bin/python')
+        fetch = [python, '-I', '-m', 'quietclerk.models', 'prefetch', '--app-progress']
         if self.download_models:
-            self.command([str(venv / 'bin/python'), '-I', '-m', 'quietclerk.models', 'prefetch', '--app-progress'])
-        self.command([str(venv / 'bin/python'), '-I', '-c',
-                      'from quietclerk.backends.mlx import MODELS, model_snapshot; '
-                      '[model_snapshot(repo) for repo in MODELS.values()]'])
+            self.command(fetch, **env)
+        try:
+            self.command([python, '-I', '-c', install.VERIFY_MODELS], **env)
+        except install.InstallError:
+            if self.download_models:
+                raise
+            # An update never downloads models again, but a model the new version needs and this Mac lacks
+            # (Cohere Nano, the default transcription model since the update that introduced `asr.model`)
+            # is fetched once; models already present are not touched.
+            self.command(fetch, **env)
+            self.command([python, '-I', '-c', install.VERIFY_MODELS], **env)
         stage('로그인 서비스 등록·인증 중', 'Registering and authenticating the login service')
 
     # launchctl probes and lifecycle commands need their stdout, unlike downloads.

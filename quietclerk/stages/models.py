@@ -1,14 +1,19 @@
 """Model stage parameters and subprocess error policy."""
 import json
+import logging
 import subprocess
 import sys
 
 from .. import artifacts, config, procs, store
 from ..backends import InvalidOutput, ModelMissing
-from ..backends.mlx import MLXBackend, STAGE_MODELS, QWEN_LANGUAGES
+from ..backends.mlx import MLXBackend, QWEN_LANGUAGES, asr_model, stage_models
 from ..executor import Stage, StageFailure, NoSpeech
 from ..language import context_language, fixed_language, job_settings
 from ..backends.quality import QUALITY_VERSION, vocabulary, replacements
+
+log = logging.getLogger('quietclerk')
+# Cohere's decoding rules (verbatim text, model-made word times, 15 s retry pieces); bump with any change to them.
+COHERE_RULE_VERSION = 1
 
 
 def _identities(roles):
@@ -22,7 +27,7 @@ def _params(name, ctx):
     if name == 'diarize' and config.memo_mode(ctx.settings, ctx.job['duration_sec']):
         return {'backend': 'single_speaker', 'rule_version': 1, 'models': {},
                 'duration_sec': ctx.job['duration_sec']}
-    roles = STAGE_MODELS[name]
+    roles = stage_models(name, ctx.settings)
     params = {'backend': 'mlx', 'rule_version': 3,
               'models': {} if name == 'detect_language' and fixed_language(job_settings(ctx)) else
                         _identities(roles)}
@@ -31,14 +36,20 @@ def _params(name, ctx):
                        'language.default': ctx.settings.get('language.default', 'ko'), 'sampling_rule': 1})
     elif name in ('transcribe', 'second_pass'):
         params['language'] = context_language(ctx)
-        params.update({'vocabulary.terms': vocabulary(ctx.settings),
+        cohere = name == 'transcribe' and asr_model(ctx.settings) == 'cohere-nano'
+        # Cohere takes no word list: its text does not change with the terms, so they stay out of its cache key.
+        params.update({**({} if cohere else {'vocabulary.terms': vocabulary(ctx.settings)}),
                        'vocabulary.replace': replacements(ctx.settings),
                        'quality_rule_version': QUALITY_VERSION,
                        'token_budget': {'per_sec': 16, 'overhead': 32},
                        'chunk_max_sec': 60.0 if name == 'transcribe' else 30.0})
         if name == 'transcribe':
-            params.update({'chunk_max_sec': 60.0, 'chunk_rule_version': 2,
-                           'alignment': {'language': QWEN_LANGUAGES[params['language']]}})
+            # The model roles in `models` already tell the two apart; a Qwen3 run keeps its previous cache key.
+            params.update({'chunk_max_sec': 60.0, 'chunk_rule_version': 2})
+            params.update({'cohere': {'language': params['language'], 'transcript_mode': 'verbatim',
+                                      'word_timestamps': True, 'retry_chunk_sec': 15,
+                                      'rule_version': COHERE_RULE_VERSION}} if cohere else
+                          {'alignment': {'language': QWEN_LANGUAGES[params['language']]}})
     return params
 
 
@@ -74,6 +85,11 @@ def _model(name):
                 if event.get('models') != expected_models:
                     raise InvalidOutput('worker model revisions differ from cache parameters')
                 ctx.record(store.annotate_stage, name, backend='mlx', model=json.dumps(event['models']))
+                # The worker's notes (reason codes and positions, never recording text) go to the engine log.
+                notes = [line[len('QC_ASR_NOTE '):] for line in (completed.stderr or '').splitlines()
+                         if line.startswith('QC_ASR_NOTE ')]
+                for note in notes:
+                    log.warning('%s job %s %s', name, ctx.job['job_id'], note)
                 break
             except subprocess.CalledProcessError as exc:
                 try:

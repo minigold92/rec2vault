@@ -672,6 +672,15 @@ export async function mount({content}) {
         segField('language.default', 'f-ld', L('애매할 때 쓸 언어', 'Fallback language'), L('자동 감지가 한쪽으로 정해지지 않을 때', 'Used when detection is inconclusive'), 'rec',
           [['ko', L('한국어', 'Korean')], ['en', L('영어', 'English')]]),
         field({id: 'f-ui', key: 'ui.language', label: L('화면 언어', 'Display language'), help: L('이 화면에만 적용돼요', 'Affects this screen only'), apply: 'now', control: h('div', {id: 'f-ui'}, langSwitch())})),
+      section('s-asr', L('받아쓰기 모델', 'Transcription model'),
+        segField('asr.model', 'f-asr', L('받아쓰기 모델', 'Transcription model'), L('녹음을 글자로 옮기는 첫 단계', 'The first step, from speech to text'), 'rec',
+          [['cohere-nano', L('Cohere Nano (빠름)', 'Cohere Nano (fast)')], ['qwen3', L('Qwen3 (이전 방식)', 'Qwen3 (earlier)')]]),
+        h('div', {class: 'stack small ink'},
+          h('p', null, L('Cohere Nano는 모델이 약 0.57GB로 작고 Qwen3보다 훨씬 빨라요. 다만 단어장을 받지 못해서, 이 모델을 쓰면 단어장은 2차 받아쓰기와 교정에만 쓰여요. Qwen3는 단어장을 받아쓰기에도 쓰지만 모델이 약 3.7GB예요.',
+            'Cohere Nano is small (about 0.57 GB) and much faster than Qwen3. It cannot take a word list, so with it the word list reaches only the second pass and the correction. Qwen3 also uses the word list while transcribing, but its models are about 3.7 GB.')),
+          h('p', {class: 'muted'}, L('다음 녹음부터 적용돼요. 이미 만든 회의록은 그 회의록에서 ‘처음부터 다시’를 눌러야 바뀌어요. 이 Mac에 없는 모델은 터미널에서 python -m quietclerk.models prefetch 로 받아요(설정 2단계).',
+            'Applies from the next recording. To redo minutes you\'ve already made, press ‘Redo from scratch’ on that note. A model that isn\'t on this Mac is fetched in Terminal with python -m quietclerk.models prefetch (setup step 2).'))),
+      ),
       section('s-vocab', L('단어장', 'Word list'),
         h('div', {class: 'stack small ink'},
           h('p', null, L('자주 틀리게 받아 적는 이름·용어를 적어 두세요. 받아쓰기가 그 철자를 따라가고, 교정할 때도 그 철자를 써요.',
@@ -874,7 +883,7 @@ export async function mount({content}) {
       h('div', {class: 'topbar'}, h('h1', null, L('설정', 'Settings'))),
       state.notice,
       h('nav', {class: 'row', 'aria-label': L('설정 구역', 'Settings sections')}, [
-        ['s-out', L('회의록', 'Notes')], ['s-rec', L('처리할 녹음', 'Recordings')], ['s-lang', L('언어', 'Language')], ['s-vocab', L('단어장', 'Word list')], ['s-sum', L('요약 구성', 'Summary layout')], ['providers', L('요약 엔진', 'Summary engines')],
+        ['s-out', L('회의록', 'Notes')], ['s-rec', L('처리할 녹음', 'Recordings')], ['s-lang', L('언어', 'Language')], ['s-asr', L('받아쓰기 모델', 'Model')], ['s-vocab', L('단어장', 'Word list')], ['s-sum', L('요약 구성', 'Summary layout')], ['providers', L('요약 엔진', 'Summary engines')],
         ['retention', L('저장·삭제', 'Storage & deletion')], ['s-ui', L('화면', 'Screen')], ['s-version', L('버전', 'Version')], ['s-upd', L('업데이트', 'Updates')], ['consent', L('녹음 동의', 'Recording consent')]]
         .map(([id, text]) => h('a', {class: 'chip line', href: `#${id}`}, text))),
       sections(), barHost);

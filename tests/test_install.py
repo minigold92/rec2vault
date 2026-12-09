@@ -65,7 +65,7 @@ class FakeMac:
         (venv / 'bin/python').write_text('fake python')
         self.record('environment', venv)
 
-    def check_models(self, venv, source):
+    def check_models(self, venv, source, settings=None):
         self.record('models')
 
     def healthy(self, label, support, settings, started):
@@ -561,9 +561,9 @@ class UpdateMac(FakeMac):
         assert self.labels == {install.LABEL}, 'prepare without stopping the installed service'
         super().prepare_environment(source, venv)
 
-    def check_models(self, venv, source):
+    def check_models(self, venv, source, settings=None):
         assert self.labels == {install.LABEL}
-        super().check_models(venv, source)
+        super().check_models(venv, source, settings)
 
     def register(self, plist):
         self.python = plistlib.loads(plist.read_bytes())['ProgramArguments'][0]

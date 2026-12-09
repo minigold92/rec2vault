@@ -124,7 +124,12 @@ Mac에서는 백그라운드 서비스(launchd `KeepAlive`, `quietclerk.cli serv
 [{"start": 0.0, "end": 1.12, "text": "안녕하세요"}, {"start": 1.12, "end": 1.44, "text": "동네"}, {"start": 1.44, "end": 2.0, "text": "도서관"}, …]
 ```
 
-Qwen3-ASR 1.7B(8비트)가 최대 60초 조각으로 받아쓰고, Qwen3-ForcedAligner 0.6B가 단어마다 말한 시각을 찾습니다.
+기본값(설정 `asr.model = "cohere-nano"`)에서는 Cohere Transcribe 2 Nano(8비트)가 최대 60초 조각으로 받아쓰고
+단어마다 말한 시각도 스스로 냅니다. 조각이 한 구절을 반복하면 15초 이하 하위 조각으로 한 번 다시 받아쓰고, 그래도
+반복이면 잘라내 목록에 남깁니다. 조각의 단어 시각 계산이 실패하면 더 작은 조각으로 다시 받아쓰고, 그래도 시각을 못
+구한 부분은 버리지 않고 그 세그먼트 길이의 행 하나로 남깁니다. Nano는 단어 목록을 받지 못해 단어 목록은 2차
+받아쓰기와 교정에만 쓰입니다. 이전 방식(`asr.model = "qwen3"`)은 Qwen3-ASR 1.7B가 최대 60초 조각으로 받아쓰고
+Qwen3-ForcedAligner 0.6B가 단어 시각을 찾으며, 단어 목록을 받아쓰기에도 씁니다. 아래 예시 출력은 Qwen3로 만들었습니다.
 단어 시각이 있어야 다음 단계의 화자 매칭과 노트의 클릭 가능한 근거 링크가 가능합니다. 이 합성 음성에서는 주 받아쓰기가
 상당히 틀렸습니다. 예를 들어 `{"start": 59.8696875, "end": 60.2696875, "text": "저도"}, {"start": 60.5896875, "end": 60.9896875, "text": "찾아보"}`
 에서 대본의 「좋다고」가 「찾아보」가 됐습니다.
@@ -453,7 +458,7 @@ external_text_to:
 | 결정 | 이유 | 대가 | 근거 |
 |---|---|---|---|
 | 화자 분리와 받아쓰기는 **로컬**에서 | 음성이 기기 밖으로 나가지 않고 분당 요금이 없음 | Apple Silicon Mac 필요, 모델 가중치 약 5 GB | 최대 메모리 5.1 GB, 한 시간 분량 약 7분([benchmark](benchmark.md#full-recordings)) |
-| Qwen3-ASR + aligner를 대화록으로 | 로컬 후보 중 가장 안정적이고 실제 한국어 회의 4건에서 오디오를 건너뛴 적이 없으며 단어 시각을 줌 | Whisper보다 느림 | [benchmark](benchmark.md#full-recordings) |
+| Cohere Transcribe 2 Nano를 대화록으로(기본), Qwen3-ASR + aligner는 선택 | 실제 한국어 회의 4건에서 삼성·클로바 전사본에 가장 가깝고(글자 오류율 13.7 / 17.0%, Qwen3 17.0 / 19.3%, 2026-12-09, MacBook M3 Max) 4.8배 빠름(2시간 25분을 80초 대 383초). 단어 시각을 모델이 냄. Qwen3는 이 회의들에서 반복이 없었고 단어 목록을 받음 | Nano는 단어 목록을 받지 못하고, 반복 1회(6단어)가 있었으며, 한국어 단어 시각은 제작사가 아니라 화자 일치율로만 확인함 | [contracts-v2.md 10.12절](contracts-v2.md), Qwen3는 [benchmark](benchmark.md#full-recordings) |
 | Whisper turbo는 **힌트로만** | 가장 빠르지만 네 녹음 모두 꼴찌이고 텍스트의 6~9%를 빠뜨림 | 오디오를 한 번 더 처리 | [benchmark](benchmark.md#full-recordings) |
 | LLM 교정은 텍스트만, 2차 받아쓰기를 붙여서 | 문맥만 준 교정은 CLOVA 대비 문자 오류율을 1~2포인트, 2차 인식기까지 주면 약 1포인트 더 낮춤 | 텍스트가 기기 밖으로 나감. 맞는 단어를 바꾸기도 함 | [benchmark](benchmark.md#correction-with-a-subscription-cli-two-5-minute-clips)(5분 구간 2개) |
 | 발언 60개씩 호출, 나쁜 응답이면 반으로 쪼개 재시도 | 긴 입력은 줄이 합쳐져 돌아오는 일이 있고, 나쁜 조각은 그 조각의 교정만 잃음 | 호출이 늘어남 | `quietclerk/postprocess.py`, 테스트 `test_large_chunk_that_keeps_failing_is_retried_in_halves` |

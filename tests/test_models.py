@@ -158,7 +158,7 @@ def test_language_stage_policy_failures(tmp_path, monkeypatch, status, exception
     out = tmp_path / 'language.json.part'
     def complete(*args, **kwargs):
         out.write_text(json.dumps({'status': status}))
-        return SimpleNamespace(stdout='{"type":"result","models":{}}\n')
+        return SimpleNamespace(stdout='{"type":"result","models":{}}\n', stderr='')
     monkeypatch.setattr(models.procs, 'run', complete)
     ctx = SimpleNamespace(checkpoint=lambda: None, record=lambda *a, **kw: None,
                           work=tmp_path, settings={}, review_reasons=[], stage_params={'models': {}},
@@ -202,7 +202,7 @@ def test_stage_rejects_worker_revision_mismatch(tmp_path, monkeypatch):
     calls = []
     def complete(*args, **kwargs):
         calls.append(args)
-        return SimpleNamespace(stdout='{"type":"result","models":{"diarize":"wrong@revision"}}\n')
+        return SimpleNamespace(stdout='{"type":"result","models":{"diarize":"wrong@revision"}}\n', stderr='')
     monkeypatch.setattr(models.procs, 'run', complete)
     ctx = SimpleNamespace(checkpoint=lambda: None, work=tmp_path, settings={},
                           stage_params={'models': {'diarize': 'model@' + 'a' * 40}},
@@ -248,6 +248,7 @@ def test_backend_model_ids_resolve_without_loading(monkeypatch, tmp_path):
     backend = mlx.MLXBackend()
     identities = backend.model_ids()
     assert identities == {role: repo + '@' + 'c' * 40 for role, repo in mlx.MODELS.items()}
+    assert 'cohere_nano' in identities
     assert calls == list(mlx.MODELS.values())
 
 
@@ -258,7 +259,7 @@ def test_transcription_params_use_detected_language_and_real_revisions(tmp_path,
     path.write_text('{"status":"decided","top":"en"}')
     revision = 'test/model@' + 'd' * 40
     monkeypatch.setattr(models, '_identities', lambda roles: {role: revision for role in roles})
-    ctx = SimpleNamespace(settings={'language.mode': 'auto', 'language.default': 'ko'},
+    ctx = SimpleNamespace(settings={'language.mode': 'auto', 'language.default': 'ko', 'asr.model': 'qwen3'},
                           job={'language_override': None}, paths={'language': path})
     primary = models._params('transcribe', ctx)
     secondary = models._params('second_pass', ctx)

@@ -26,6 +26,8 @@ export function footerBar(footer, {step, next, nextHref, nextOn, nextDisabled, n
   syncEngineControls(footer);
 }
 
+// Cohere Nano set (about 2.4 GB of models) plus the engine's 2 GB working floor; Qwen3 needs more, which Settings says.
+const NEED_BYTES = 4.5 * 1024 ** 3;
 const tile = (cls, mark, name, text, value) => h('li', {class: cls},
   h('span', {class: 'mk'}, mark), h('span', null, h('span', {class: 'nm'}, name), h('br'), h('span', {class: 'muted'}, text)),
   h('span', {class: 'tm stage-time'}, value));
@@ -59,10 +61,10 @@ async function step1({content, footer}) {
     out.push(c.memory_bytes
       ? tile('done', '✓', L('메모리', 'Memory'), L('확인했어요. 로컬 요약(Ollama)은 품질·메모리를 아직 재 보지 않아 ‘실험적’으로 표시해요.', 'Noted. Local summaries (Ollama) are marked experimental: quality and memory aren\'t measured yet.'), gigabytes(c.memory_bytes))
       : tile('todo', '', L('메모리', 'Memory'), L('메모리 크기를 읽지 못했어요.', 'Couldn\'t read the memory size.'), '—'));
-    const enough = c.disk_free_bytes >= 7.2 * 1024 ** 3;
+    const enough = c.disk_free_bytes >= NEED_BYTES;
     out.push(enough
-      ? tile('done', '✓', L('저장 공간', 'Disk'), L('모델 약 5.2GB와 작업 공간이 들어가요. 2GB 아래로 내려가면 처리를 멈춰요.', 'Fits the models (about 5.2 GB) and working files. Processing stops below 2 GB free.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`))
-      : tile('fail', '✕', L('저장 공간', 'Disk'), L('모델 약 5.2GB를 받고도 2GB가 남아야 해요. 공간을 비운 뒤 다시 점검해 주세요.', 'You need room for the models (about 5.2 GB) plus 2 GB left. Free up space, then check again.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`)));
+      ? tile('done', '✓', L('저장 공간', 'Disk'), L('모델 약 2.4GB와 작업 공간이 들어가요(Qwen3를 고르면 약 5.6GB). 2GB 아래로 내려가면 처리를 멈춰요.', 'Fits the models (about 2.4 GB; about 5.6 GB with Qwen3) and working files. Processing stops below 2 GB free.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`))
+      : tile('fail', '✕', L('저장 공간', 'Disk'), L('모델 약 2.4GB를 받고도 2GB가 남아야 해요. 공간을 비운 뒤 다시 점검해 주세요.', 'You need room for the models (about 2.4 GB) plus 2 GB left. Free up space, then check again.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`)));
     for (const [name, tool, why] of [['ffmpeg', c.ffmpeg, L('녹음을 변환하는 데 필요해요.', 'Needed to convert recordings.')], ['uv', c.uv, L('파이썬 환경을 만드는 데 필요해요.', 'Needed to create the Python environment.')]]) {
       out.push(tool.installed
         ? tile('done', '✓', name, L('설치돼 있어요.', 'Installed.'), L('설치됨', 'Installed'))
@@ -75,7 +77,7 @@ async function step1({content, footer}) {
 
   function render() {
     const c = state.checks;
-    const failing = c ? [!c.supported, c.disk_free_bytes < 7.2 * 1024 ** 3, !c.ffmpeg.installed, !c.uv.installed].filter(Boolean).length : 0;
+    const failing = c ? [!c.supported, c.disk_free_bytes < NEED_BYTES, !c.ffmpeg.installed, !c.uv.installed].filter(Boolean).length : 0;
     replace(content,
       h('h1', null, L('1. 환경 점검', '1. Check Mac')),
       say('ok', L('먼저 이 Mac이 받아쓰기를 돌릴 수 있는지 볼게요. 누를 건 없어요.', 'First, a quick check that this Mac can run transcription. Nothing to press.')),
@@ -100,7 +102,7 @@ async function step2({content, footer}) {
   function render() {
     replace(content,
       h('h1', null, L('2. 모델 받기', '2. Models')),
-      say('ok', L('받아쓰기 모델 4개, 약 5.2GB를 받아요. 한 번 받아 두면 처리할 때 인터넷이 필요 없어요.', 'Four transcription models, about 5.2 GB. Once downloaded, processing works offline.'),
+      say('ok', L('받아쓰기 모델 3개, 약 2.4GB를 받아요. 한 번 받아 두면 처리할 때 인터넷이 필요 없어요.', 'Three transcription models, about 2.4 GB. Once downloaded, processing works offline.'),
         L('끊겨도 받은 데까지는 남아 있어서 이어받을 수 있어요.', 'If the download drops, it resumes from where it stopped.')),
       h('section', {class: 'list', 'aria-labelledby': 'mh'},
         h('div', {class: 'list-head'}, h('h2', {id: 'mh'}, L('모델', 'Models'))),
@@ -110,6 +112,7 @@ async function step2({content, footer}) {
             btn({small: true, icon: 'copy', label: L('복사', 'Copy'), on: {click: async () => {
               try { await navigator.clipboard.writeText(command); announce(L('복사했어요', 'Copied')); } catch (_) { /* clipboard blocked */ }
             }}}))))),
+      h('p', {class: 'small muted'}, L('설정에서 받아쓰기 모델을 Qwen3로 바꿨다면 같은 명령이 Qwen3 모델(4개, 약 5.6GB)을 받아요.', 'If you chose Qwen3 as the transcription model in Settings, the same command downloads the Qwen3 models (four, about 5.6 GB).')),
       h('p', {class: 'small muted'}, L('Hugging Face에서 받고, 녹음은 보내지 않아요. 남은 시간은 회선마다 달라 짐작하지 않아요.', 'Downloads come from Hugging Face; no recordings are sent. Time left depends on your connection, so we don\'t guess it.')));
     footerBar(footer, {step: 2, nextHref: '/setup/3', nextLabel: L('다음: 회의록 위치', 'Next: notes folder'),
       why: L('모델이 받아졌는지 화면에서 확인할 수 없어서, 이 단계는 확인하지 않고 넘어가요.', 'The screen can\'t check whether the models are downloaded, so this step is not verified.')});

@@ -2,6 +2,7 @@
 import importlib.util
 import platform
 import os
+import re
 from pathlib import Path
 
 from . import Availability, AudioDecodeError, ModelMissing, InvalidOutput, validate_output
@@ -11,17 +12,41 @@ from .quality import (bias_terms, clean_rows, has_loop, prune_speakers,
 MODELS = {'diarize': 'mlx-community/Nemotron-3-Diarization',
           'asr': 'mlx-community/Qwen3-ASR-1.7B-8bit',
           'aligner': 'mlx-community/Qwen3-ForcedAligner-0.6B-8bit',
-          'whisper': 'mlx-community/whisper-large-v3-turbo'}
+          'whisper': 'mlx-community/whisper-large-v3-turbo',
+          'cohere_nano': 'mlx-community/cohere-transcribe-2.0-nano-8bit'}
 # Immutable snapshots shared by download sizing, prefetch and local inference.
 MODEL_REVISIONS = {
     MODELS['diarize']: '59ed2dbfc1346dcea9d423c71306a3a2499c568f',
     MODELS['asr']: 'a8379a2e2f9e313c9292cdf1af4055ab56d50d55',
     MODELS['aligner']: '0e1a68e91d815300c7c9754b2a7639378b23db15',
     MODELS['whisper']: 'a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb',
+    MODELS['cohere_nano']: 'a672c2ff33b580749bd81473b4526a1a0b021e9f',
 }
 QWEN_LANGUAGES = {'ko': 'Korean', 'en': 'English'}
-STAGE_MODELS = {'diarize': ('diarize',), 'detect_language': ('whisper',),
-                'transcribe': ('asr', 'aligner'), 'second_pass': ('whisper',)}
+# Models of the stages that do not depend on settings. The transcribe stage follows `asr.model`.
+STAGE_MODELS = {'diarize': ('diarize',), 'detect_language': ('whisper',), 'second_pass': ('whisper',)}
+ASR_ROLES = {'cohere-nano': ('cohere_nano',), 'qwen3': ('asr', 'aligner')}
+DEFAULT_ASR = 'cohere-nano'
+COHERE_SUBCHUNK_SEC = 15      # the retry size after a repetition loop or an alignment failure
+COHERE_WINDOW_SEC = 35        # the port decodes 35 s windows, split at quiet points; max_tokens counts per window
+# Alignment failures of the mlx-audio port (CTC labels outnumber audio frames, a piece outside the vocabulary,
+# no feasible word boundaries). Any other ValueError is a real input or checkpoint problem and stays an error.
+ALIGNMENT_ERROR = re.compile(r'CTC|word boundary alignment|word timestamp vocabulary')
+
+
+def asr_model(settings):
+    return (settings or {}).get('asr.model', DEFAULT_ASR)
+
+
+def stage_models(stage, settings=None):
+    """Model roles one stage loads: fixed per stage, except transcribe, which follows `asr.model`."""
+    return ASR_ROLES[asr_model(settings)] if stage == 'transcribe' else STAGE_MODELS[stage]
+
+
+def required_roles(model=DEFAULT_ASR):
+    """Every role a processed recording needs when `model` does the first transcription, in MODELS order."""
+    needed = {*STAGE_MODELS['diarize'], *STAGE_MODELS['detect_language'], *STAGE_MODELS['second_pass'], *ASR_ROLES[model]}
+    return tuple(role for role in MODELS if role in needed)
 
 
 def balanced_chunks(samples, sample_rate, max_sec=60):
@@ -171,10 +196,15 @@ class MLXBackend:
         return silent
 
     def transcribe(self, wav, lang):
-        import numpy as np
-        from mlx_audio.stt import load
         if lang not in QWEN_LANGUAGES:
             raise InvalidOutput('unsupported transcription language')
+        if asr_model(self.settings) == 'qwen3':
+            return self._transcribe_qwen(wav, lang)
+        return self._transcribe_cohere(wav, lang)
+
+    def _transcribe_qwen(self, wav, lang):
+        import numpy as np
+        from mlx_audio.stt import load
         audio, sr = read_audio(wav)
         language = QWEN_LANGUAGES[lang]
         asr = load(self._model('asr'))
@@ -213,6 +243,77 @@ class MLXBackend:
                 for word in aligner.generate(audio=piece, text=segment['text'], language=language):
                     words.append({'start': first / sr + start + float(word.start_time),
                                   'end': first / sr + start + float(word.end_time), 'text': word.text})
+        words, removed = clean_rows(smooth_order(words), silent)
+        return {'words': words, 'dropped': sorted(dropped + removed, key=lambda r: r['start'])}
+
+    def _note(self, reason, **fields):
+        """One line the stage wrapper copies to the engine log: reason codes and positions only, never text."""
+        print('QC_ASR_NOTE ' + ' '.join([f'reason={reason}'] + [f'{k}={v}' for k, v in fields.items()]), flush=True)
+
+    def _cohere_piece(self, model, piece, sr, language, offset, chunk, *, split):
+        """Rows (seconds from the chunk start), token-capped rows and whether 15 s pieces were used, for one piece.
+
+        The port aligns while it decodes, so an alignment error loses the whole call. Never lose the text:
+        retry on 15 s pieces, and when a piece still cannot be aligned keep its segments as rows of segment
+        length (decoding again without alignment)."""
+        limit = token_limit(min(len(piece) / sr, COHERE_WINDOW_SEC))
+        options = {'language': language, 'transcript_mode': 'verbatim', 'max_tokens': limit}
+        aligned = True
+        try:
+            result = model.generate(piece, word_timestamps=True, **options)
+        except ValueError as exc:
+            if not ALIGNMENT_ERROR.search(str(exc)):
+                raise
+            if split and len(piece) > COHERE_SUBCHUNK_SEC * sr:
+                self._note('align_failed', chunk=chunk, retry='subchunks')
+                rows, capped = self._cohere_split(model, piece, sr, language, offset, chunk)
+                return rows, capped, True
+            self._note('align_failed', chunk=chunk, start=round(offset, 1), fallback='segment_rows')
+            aligned = False
+            result = model.generate(piece, word_timestamps=False, **options)
+        segments = []
+        for segment in result.segments:
+            rows = [{'start': offset + float(w['start']), 'end': offset + float(w['end']), 'text': w['word']}
+                    for w in (segment.get('words') or [])] if aligned else []
+            text = (segment.get('text') or '').strip()
+            if text and not rows:
+                rows = [{'start': offset + float(segment['start']), 'end': offset + float(segment['end']),
+                         'text': text}]
+            segments.append(rows)
+        capped = []
+        if getattr(result, 'generation_tokens', 0) >= limit and segments:
+            last = segments.pop()
+            if last:
+                capped.append({'start': last[0]['start'], 'end': last[-1]['end'],
+                               'text': ' '.join(r['text'] for r in last), 'why': 'token_cap'})
+        return [row for rows in segments for row in rows], capped, False
+
+    def _cohere_split(self, model, chunk, sr, language, offset, chunk_index):
+        rows, capped = [], []
+        for first, last in balanced_chunks(len(chunk), sr, COHERE_SUBCHUNK_SEC):
+            piece_rows, piece_capped, _ = self._cohere_piece(
+                model, chunk[first:last], sr, language, offset + first / sr, chunk_index, split=False)
+            rows.extend(piece_rows)
+            capped.extend(piece_capped)
+        return rows, capped
+
+    def _transcribe_cohere(self, wav, lang):
+        from mlx_audio.stt import load
+        audio, sr = read_audio(wav)
+        model = load(self._model('cohere_nano'))
+        words, dropped = [], []
+        silent = self._silence_check(audio, sr)
+        for index, (first, last) in enumerate(balanced_chunks(len(audio), sr)):
+            chunk = audio[first:last]
+            rows, capped, subdivided = self._cohere_piece(model, chunk, sr, lang, 0.0, index, split=True)
+            if has_loop(rows) and not subdivided and len(chunk) > COHERE_SUBCHUNK_SEC * sr:
+                self._note('repetition', chunk=index, retry='subchunks')
+                rows, capped = self._cohere_split(model, chunk, sr, lang, 0.0, index)
+            rows = validate_output(smooth_order(rows), len(chunk) / sr, words=True)
+            rows, removed = clean_rows(rows, lambda a, b: silent(first / sr + a, first / sr + b))
+            words.extend({**r, 'start': r['start'] + first / sr, 'end': r['end'] + first / sr} for r in rows)
+            dropped.extend({**r, 'start': r['start'] + first / sr, 'end': r['end'] + first / sr}
+                           for r in capped + removed)
         words, removed = clean_rows(smooth_order(words), silent)
         return {'words': words, 'dropped': sorted(dropped + removed, key=lambda r: r['start'])}
 

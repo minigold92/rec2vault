@@ -140,3 +140,17 @@ S1 최종 회귀(2026-11-11): `CONTRIBUTING.md`의 전체 Python 명령 **950 �
 - 정리: 설치된 Python의 S1 unregister로 실제 서비스/LaunchAgents plist 해제 후 시험 root/support·관리 CLI 링크 제거, 시험 앱은 `lsregister -u` 후 삭제, `target/*/release/bundle` 삭제. 이 경로들의 부재와 모델 blob 30개의 크기·mtime 불변을 확인했다. HF 모델 캐시는 보존했고 `/Applications/QuietClerk.app`은 건드리지 않았다. BTM 비활성 이력은 기존 S1과 같이 남을 수 있다.
 - 사용자 확인: 릴리스 후 첫 실행 화면에서 ‘동의하고 엔진 설치’를 직접 눌러 진행·마법사 연결을 확인하고, 다음 로그인 때 앱을 열기 전 엔진이 실행 중인지 확인한다.
 - 최종 게이트(각 1회): Python 전체 **982 통과**(Starlette/httpx deprecation 경고 1개), `cargo test` **14 통과**, `cargo clippy -- -D warnings` **성공**. Cargo/npm/Tauri/CHANGELOG의 0.0.3 일치 검사 성공. Rust 제품 코드 **1,053줄**(시험/실측 예제 제외, build.rs 포함)로 1,500줄 이하다. GitHub Actions 자체 실행·게시/업데이터 배포는 하지 않았다.
+
+
+## 받아쓰기 모델 선택 `asr.model` (2026-12-09, 계약 10.12절)
+
+| 항목 | 수준·실행 증거 |
+|---|---|
+| 설정 검증·저장·API 스키마·화면(두 언어) | **가정**: `tests/test_asr_model_choice.py`(설정 값·거부·저장, 스키마, 설정 화면 라디오·저장 본문·거부 표시). 화면은 node 가짜 DOM |
+| 모델 역할 선택, 실행 기록 model_ids, 재사용 규칙 | **가정**: `test_transcribe_models_follow_the_setting_and_other_stages_do_not`, `test_worker_reports_the_models_of_the_chosen_transcription`, `test_changing_the_model_redoes_transcribe_only`(transcribe만 다시, second_pass·앞 단계 재사용, revision 변경도 무효), `test_qwen3_keeps_the_cache_key_it_had_before_the_setting_existed` |
+| Cohere 받아쓰기 규칙(옵션, 단어 목록 미전달, 반복 15초 재시도→`dropped`, 정렬 오류→하위 조각→세그먼트 행, 토큰 한도, 침묵 문구) | **가정**: 가짜 모델 시험 13개(+ Qwen3 선택이 Qwen 모델을 불러오는지 1개). 로그에 회의 내용 없음 확인 |
+| 내려받기 크기·prefetch·설치 확인·앱 업데이트 | **가정**: 오프라인 가짜 허브 시험(선택별 모델 집합과 크기, 메타데이터 실패 시 3GB·6GB 상한, `--asr`, 설치기가 settings 경로 전달, 앱 업데이트는 없는 모델만 받음) |
+| mlx-audio 0.6.10에서 Nemotron·Qwen3·Whisper·Cohere | **실제 입력**: 이 MacBook, 잠금 파일(`app/engine-requirements.txt`)대로 설치한 새 환경(mlx 0.32.4, huggingface-hub 2.4.0), 오프라인 캐시, 5분 클립 A(302초)를 `python -m quietclerk.worker`와 단계 래퍼(`stages.models._model`, 실제 모델 ID 확인)로 통과. 화자 분리 1.7초·0.35GB·143구간, Cohere Nano 3.4초·1.03GB·539단어·dropped 0, Qwen3 33.8초·4.31GB·533단어·dropped 0(단어 목록 없이), Whisper 2차 16.5초·2.06GB·471단어. 결과 텍스트는 기록하지 않음 |
+| 전체 회의 한 건 | **실제 입력**: 클립 F3(2,495초) Nano 22.1초·2.89GB·4,758단어·dropped 0. 한 조각이 정렬 오류를 내어 하위 조각 재시도로 텍스트를 잃지 않고 끝남(로그 1줄: `reason=align_failed chunk=1 retry=subchunks`) |
+| 모델 prefetch 실제 경로 | **실제**: 다른 도구가 받아 둔 Nano 스냅샷에 `README.md`·`.gitattributes`가 없어 `local_files_only` 열기가 `ModelMissing`이었고, `python -m quietclerk.models prefetch --asr cohere-nano`가 빠진 파일만 받아 해결 |
+| 미확인 | Mac mini(운영)에서의 실행·업데이트 경로, 앱 번들(Tauri) 재빌드, 정확도 재측정(이 문서의 CER은 메인 실측값), 앱 소유 엔진의 실제 업데이트 중 모델 받기 |
