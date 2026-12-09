@@ -46,8 +46,19 @@ def turns(words, diar, gap=1.5):
 
 
 def window_text(words, start, end, pad=5.0) -> str:
-    return " ".join(w["text"].strip() for w in artifact_rows(words)
-                    if start - pad <= w["start"] < end + pad).strip()
+    """Text of the rows that lie mostly inside [start - pad, end + pad).
+
+    A row counts when at least half of its own duration is inside the window, so a 30 s segment row of the second
+    pass is neither pulled in whole by its start time near the far edge nor lost whole when it began just before the
+    near edge. Word rows (a fraction of a second) behave as before up to the one word at each edge. A row without
+    duration counts when its start is inside."""
+    lo, hi = start - pad, end + pad
+    keep = []
+    for w in artifact_rows(words):
+        first, last = w["start"], w.get("end", w["start"])
+        if (lo <= first < hi) if last <= first else ((min(last, hi) - max(first, lo)) * 2 >= last - first):
+            keep.append(w["text"].strip())
+    return " ".join(keep).strip()
 
 
 def stamp(sec: float) -> str:

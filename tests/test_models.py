@@ -259,7 +259,8 @@ def test_transcription_params_use_detected_language_and_real_revisions(tmp_path,
     path.write_text('{"status":"decided","top":"en"}')
     revision = 'test/model@' + 'd' * 40
     monkeypatch.setattr(models, '_identities', lambda roles: {role: revision for role in roles})
-    ctx = SimpleNamespace(settings={'language.mode': 'auto', 'language.default': 'ko', 'asr.model': 'qwen3'},
+    ctx = SimpleNamespace(settings={'language.mode': 'auto', 'language.default': 'ko', 'asr.model': 'qwen3',
+                                    'second_pass.model': 'whisper'},
                           job={'language_override': None}, paths={'language': path})
     primary = models._params('transcribe', ctx)
     secondary = models._params('second_pass', ctx)

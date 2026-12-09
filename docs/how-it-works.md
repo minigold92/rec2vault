@@ -138,7 +138,11 @@ is Qwen3-ASR 1.7B in chunks of at most 60 s plus Qwen3-ForcedAligner 0.6B for th
 list. The sample output above was made with Qwen3. Output has no punctuation. Word times are what make the next stage
 and the clickable citations in the note possible. Note `ArborBikes`: the script says *Harbor Bikes*.
 
-### second_pass: a second opinion
+### second_pass: a second opinion (off by default)
+
+By default (`second_pass.model = "off"`) this stage does nothing: it loads no model, writes an empty reading and is
+recorded as `not_run`, and the correction below runs without a reference. The sample in this section shows what
+turning it on gives you.
 
 **In** `audio.wav`, `detect_language.json` → **Out** [`second_pass.json`](examples/demo-meeting-en/work/second_pass.json)
 (225 words)
@@ -151,6 +155,14 @@ Whisper large-v3 turbo transcribes the same audio independently. It is **never u
 only given to the correction stage as a hint, because two recognizers rarely make the same mistake. Here they did
 make the same one: Whisper also heard `Arbor` (`{"start": 1.9, "end": 2.3, "text": "Arbor"}`) and it also
 misheard "look after the backend" as `{"start": 13.34, "end": 13.6, "text": "off"}`.
+
+That sample was made with Whisper (`second_pass.model = "whisper"`, the earlier choice). With
+`second_pass.model = "cohere-2"` Cohere Transcribe 2 (2B, 8-bit) does the second pass, several times faster. It
+decodes chunks of 30 s and gives **one row per chunk, spanning the chunk, instead of word times**: the correction
+only reads this text by time window, and without word alignment the repetition errors of the aligner cannot occur.
+A row counts for a window when at least half of it lies inside the window (plus 5 s on each side). Repetition loops
+are cut and listed like in the first transcription, and a phrase invented in silence is removed only when the whole
+chunk is quiet. Like Nano, it takes no word list; Whisper takes it. Language detection uses Whisper either way.
 
 ### turns: words plus voices
 
@@ -436,6 +448,7 @@ reading instructions aloud). The defences above are the prompt rules plus struct
 | Diarization and transcription run **locally** | Audio never leaves your devices; no per-minute quota | Needs an Apple Silicon Mac; ~5 GB of model weights | Peak memory 5.1 GB, one hour of audio ≈ 7 min ([benchmark](benchmark.md#full-recordings)) |
 | Cohere Transcribe 2 Nano as the transcript (default), Qwen3-ASR + aligner as an option | Closest to the Samsung and CLOVA transcripts on four real Korean meetings (13.7 / 17.0 % against 17.0 / 19.3 %, 2026-12-09, MacBook M3 Max) and 4.8 times faster (80 s against 383 s for 2 h 25 min); times every word itself. Qwen3 never looped on those meetings and takes the word list | Nano cannot take the word list, looped once (6 words) and its Korean word times are verified only by speaker agreement, not by the vendor | [contracts-v2.md §10.12](contracts-v2.md), [benchmark](benchmark.md#full-recordings) for Qwen3 |
 | Whisper turbo only as a *hint* | Fastest, but last on all four recordings and it dropped 6–9% of the text | An extra pass of audio | [benchmark](benchmark.md#full-recordings) |
+| The second pass is off by default; Cohere Transcribe 2 or Whisper optional | Once Nano was the first pass, a second reading gains within 1 point of character error, so leaving it off saves about 2 minutes per meeting and 2.6 GB. Switched on, Cohere 2 differs from the first transcript where the first was wrong 70 % of the time (Whisper: 39 %), in about a quarter of Whisper's time, and improved all 4 of 4 pairs in the Codex correction test | Off: the correction has no second opinion. On: a 2.6 GB model, segment rows instead of word times, no word list. Measured against Samsung and CLOVA transcripts, four meetings; the correction experiment was one run per condition on two 5-minute clips | contracts-v2.md §10.13 |
 | LLM correction on text only, with the second transcript attached | A context-only correction improved character error against CLOVA by 1–2 points; the second recognizer about 1 more | Text leaves the machine; it can also change a correct word | [benchmark](benchmark.md#correction-with-a-subscription-cli-two-5-minute-clips) (Korean, two 5-minute clips) |
 | Turns of 60 per call, up to three calls at once, split in halves on a bad reply | Long inputs sometimes come back with merged lines; a bad chunk only costs its own correction; the time is the output tokens, so independent chunks overlap | More calls; several at once reach the plan's call limit sooner | `quietclerk/postprocess.py`; test `test_large_chunk_that_keeps_failing_is_retried_in_halves` |
 | Speakers stay `S1`, `S2`… and names carry a link to where they were heard | Diarization can merge or split people; a name is a guess | You rename by hand | [Korean walkthrough](how-it-works.ko.md), where speakers do get merged |

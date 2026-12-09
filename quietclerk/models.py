@@ -1,4 +1,4 @@
-"""Download the pinned MLX models the chosen transcription model needs: python -m quietclerk.models prefetch."""
+"""Download the pinned MLX models the chosen transcription models need: python -m quietclerk.models prefetch."""
 import argparse
 import json
 import os
@@ -8,17 +8,26 @@ import sys
 import tomllib
 
 from . import config
-from .backends.mlx import MODELS, MODEL_REVISIONS, DEFAULT_ASR, required_roles
+from .backends.mlx import MODELS, MODEL_REVISIONS, DEFAULT_ASR, DEFAULT_SECOND_PASS, required_roles
 
 # Same decimal 2 GB floor as the engine's processing-space contract.
 WORKING_BYTES = 2_000_000_000
-# Conservative upper bound for the complete pinned set (measured 2.38 GB with Cohere Nano, 5.56 GB with
-# Qwen3-ASR + aligner), including small files; used only when the hub's file sizes cannot be read.
-FULL_MODEL_BYTES = {'cohere-nano': 3_000_000_000, 'qwen3': 6_000_000_000}
+# Conservative upper bound per pinned snapshot, in bytes (measured 0.20, 2.47, 1.28, 1.61, 0.57 and 2.57 GB, including small
+# files, rounded up); the sum over the chosen set is used only when the hub's file sizes cannot be read.
+# Default set (diarization, whisper, Cohere Nano, Cohere 2) measures 4.95 GB; Nano + whisper second pass 2.38 GB;
+# Qwen3-ASR + aligner + Cohere 2 + whisper + diarization 8.13 GB.
+ROLE_BYTES = {'diarize': 200_000_000, 'asr': 2_500_000_000, 'aligner': 1_300_000_000, 'whisper': 1_650_000_000,
+              'cohere_nano': 600_000_000, 'cohere_2': 2_600_000_000}
 
 
-def configured_asr_model(environ=None):
-    """`asr.model` from settings.toml (QC_SETTINGS, else QC_ROOT or ~/QuietClerk), read without creating anything.
+def full_model_bytes(asr_model=None, second_pass=None):
+    """Upper bound of the whole pinned set for these two choices."""
+    return sum(ROLE_BYTES[role] for role in required_roles(asr_model or configured_asr_model(),
+                                                           second_pass or configured_second_pass_model()))
+
+
+def _configured(key, default, environ=None):
+    """`key` from settings.toml (QC_SETTINGS, else QC_ROOT or ~/QuietClerk), read without creating anything.
 
     The installers run before the engine has loaded its settings, so an unreadable or missing file means the
     default."""
@@ -26,24 +35,32 @@ def configured_asr_model(environ=None):
     root = Path(env.get('QC_ROOT', config.DEFAULTS['root'])).expanduser()
     path = Path(env.get('QC_SETTINGS', root / 'settings.toml')).expanduser()
     try:
-        value = config._flatten(tomllib.loads(path.read_text(encoding='utf-8'))).get('asr.model', DEFAULT_ASR)
-        return config._validate('asr.model', value)
+        return config._validate(key, config._flatten(tomllib.loads(path.read_text(encoding='utf-8'))).get(key, default))
     except (OSError, ValueError):
-        return DEFAULT_ASR
+        return default
 
 
-def selected_repos(asr_model=None):
-    return [MODELS[role] for role in required_roles(asr_model or configured_asr_model())]
+def configured_asr_model(environ=None):
+    return _configured('asr.model', DEFAULT_ASR, environ)
 
 
-def download_sizes(asr_model=None):
+def configured_second_pass_model(environ=None):
+    return _configured('second_pass.model', DEFAULT_SECOND_PASS, environ)
+
+
+def selected_repos(asr_model=None, second_pass=None):
+    return [MODELS[role] for role in required_roles(asr_model or configured_asr_model(),
+                                                    second_pass or configured_second_pass_model())]
+
+
+def download_sizes(asr_model=None, second_pass=None):
     """Return missing bytes per immutable snapshot; never mutate the HF cache."""
     from huggingface_hub import HfApi, try_to_load_from_cache
 
     sizes = {}
     try:
         api = HfApi()
-        for repo in selected_repos(asr_model):
+        for repo in selected_repos(asr_model, second_pass):
             revision = MODEL_REVISIONS[repo]
             info = api.model_info(repo, revision=revision, files_metadata=True)
             if not info.siblings:
@@ -58,7 +75,7 @@ def download_sizes(asr_model=None):
             sizes[repo] = missing
     except Exception as exc:
         # Metadata failure cannot justify subtracting unverified cached bytes.
-        full = FULL_MODEL_BYTES[asr_model or configured_asr_model()]
+        full = full_model_bytes(asr_model, second_pass)
         print(f'모델 메타데이터 조회 실패: 전체 크기 {full / 1e9:g} GB로 보수적 점검 / '
               f'Model metadata unavailable: conservatively checking the full {full / 1e9:g} GB: {exc}',
               file=sys.stderr, flush=True)
@@ -66,15 +83,16 @@ def download_sizes(asr_model=None):
     return sizes
 
 
-def prefetch(*, app_progress=False, asr_model=None):
+def prefetch(*, app_progress=False, asr_model=None, second_pass=None):
     os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
     from huggingface_hub import snapshot_download
     from huggingface_hub.constants import HF_HUB_CACHE
 
     asr_model = asr_model or configured_asr_model()
-    repos = selected_repos(asr_model)
-    sizes = download_sizes(asr_model)
-    missing = FULL_MODEL_BYTES[asr_model] if sizes is None else sum(sizes.values())
+    second_pass = second_pass or configured_second_pass_model()
+    repos = selected_repos(asr_model, second_pass)
+    sizes = download_sizes(asr_model, second_pass)
+    missing = full_model_bytes(asr_model, second_pass) if sizes is None else sum(sizes.values())
     required = missing + WORKING_BYTES
     cache = Path(HF_HUB_CACHE)
     while not cache.exists():
@@ -108,8 +126,10 @@ def main():
     parser.add_argument('--app-progress', action='store_true')
     parser.add_argument('--asr', choices=config.ASR_MODELS,
                         help='transcription model to fetch for (default: asr.model in settings.toml)')
+    parser.add_argument('--second-pass', choices=config.SECOND_PASS_MODELS,
+                        help='second-pass model to fetch for (default: second_pass.model in settings.toml)')
     args = parser.parse_args()
-    prefetch(app_progress=args.app_progress, asr_model=args.asr)
+    prefetch(app_progress=args.app_progress, asr_model=args.asr, second_pass=args.second_pass)
 
 
 if __name__ == '__main__':

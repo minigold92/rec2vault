@@ -122,8 +122,8 @@ class AppAdapter(install.MacAdapter):
                       'import mlx.core, starlette, uvicorn, yaml, jinja2; import quietclerk.cli'])
 
     def check_models(self, venv, source, settings=None):
-        stage('없는 모델만 받습니다(기본 약 2.4GB, Qwen3 선택 시 약 5.6GB)',
-              'Downloads only missing model files (about 2.4 GB; about 5.6 GB with Qwen3)')
+        stage('없는 모델만 받습니다(기본 약 2.4GB, 2차 받아쓰기를 Cohere 2로 켜면 약 5.0GB, Qwen3를 고르면 약 5.6GB)',
+              'Downloads only missing model files (about 2.4 GB by default; about 5.0 GB with Cohere 2 as the second pass, about 5.6 GB with Qwen3)')
         env = {'env': os.environ | {'MACOSX_DEPLOYMENT_TARGET': '14.0', 'QC_SETTINGS': str(settings)}} if settings else {}
         python = str(venv / 'bin/python')
         fetch = [python, '-I', '-m', 'quietclerk.models', 'prefetch', '--app-progress']
@@ -135,8 +135,9 @@ class AppAdapter(install.MacAdapter):
             if self.download_models:
                 raise
             # An update never downloads models again, but a model the new version needs and this Mac lacks
-            # (Cohere Nano, the default transcription model since the update that introduced `asr.model`)
-            # is fetched once; models already present are not touched.
+            # (Cohere Nano, the default transcription model since the update that introduced `asr.model`;
+            # Cohere 2 only when this installation's settings.toml sets `second_pass.model = "cohere-2"`, since the
+            # second pass is off by default) is fetched once; models already present are not touched.
             self.command(fetch, **env)
             self.command([python, '-I', '-c', install.VERIFY_MODELS], **env)
         stage('로그인 서비스 등록·인증 중', 'Registering and authenticating the login service')

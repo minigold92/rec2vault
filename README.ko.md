@@ -51,7 +51,7 @@ AI 녹음기는 전용 기기에 클라우드 받아쓰기와 월 분량 요금�
 - **받아쓰기 안전망과 단어장.** 같은 말이 반복되는 오류와 무음 구간에서 지어낸 문구를 잘라내고 목록으로
   남깁니다. 단어장에 넣은 이름·용어는 더 잘 알아듣고, 자주 틀리는 표기는 자동으로 고칩니다.
 - **화자와 시각.** 화자 구분(NVIDIA Nemotron 3)과 받아쓰기(단어 시각이 있는 Cohere Transcribe 2 Nano 또는
-  단어 정렬을 쓰는 Qwen3-ASR 1.7B, 그리고 Whisper 2차 받아쓰기)를 MLX로 Apple Silicon에서 돌립니다.
+  단어 정렬을 쓰는 Qwen3-ASR 1.7B, 그리고 선택 사항인 Cohere Transcribe 2 또는 Whisper 2차 받아쓰기)를 MLX로 Apple Silicon에서 돌립니다.
 - **짧고 확인하기 쉬운 회의록.** 핵심 요약, 결정 사항, 미해결, 담당자·기한이 붙은 할 일. 문장마다
   `[[#^t12|01:23]]` 같은 링크가 있어 근거 대화를 바로 확인할 수 있습니다. 담당·기한·숫자는 그 줄과
   코드로 대조해, 근거 줄에 없는 것은 확인 필요로 표시하고 "다음 주 금요일"은 날짜로 바꿉니다.
@@ -142,11 +142,25 @@ Bases도 녹음 날짜·시각을 최신순으로 보여 주고, 내용을 고�
 | Cohere Transcribe 2 Nano (기본) | 13.7 / 17.0% | 1회(6단어) | 80초 | 0.57GB |
 | Qwen3-ASR + aligner (`qwen3`) | 17.0 / 19.3% | 0 | 383초 | 3.74GB |
 
-Nano는 단어 목록을 받지 못합니다. 단어 목록은 2차 받아쓰기와 교정에만 쓰입니다.
+Nano는 단어 목록을 받지 못합니다. Nano를 쓰면 단어 목록은 교정(과 켜 둔 2차 받아쓰기)에만 쓰입니다.
+
+**2차 받아쓰기**(설정 `second_pass.model`, 같은 설정 구역, **기본은 끔**). 2차 받아쓰기는 대화록이 되지 않고, 교정할 때 참고하는 둘째 받아쓰기입니다.
+기본이 끔인 이유는 Nano가 더 정확해져 2차의 이득이 글자 오류율 1점 이내이고, 꺼 두면 회의당 약 2분과 2.6GB를 아끼기 때문입니다. 켜려면 `cohere-2`(정확도 우선)나 `whisper`(이전 방식)를 고릅니다.
+**0.0.15 이하에서 업데이트하면 `settings.toml`에 `second_pass.model`이 없는 설치는 2차 받아쓰기가 꺼집니다.**
+같은 회의 4개에서 1차(Nano)와 다르게 적힌 곳이 실제 오류였던 비율과, 같은 4개를 처리한 시간입니다(삼성·클로바 전사본 대비, 정답이 아님).
+
+| 모델 | 다른 곳이 실제 오류인 비율 클로바 / 삼성 | 4개 처리 시간 | 내려받기 |
+|---|---|---|---|
+| Cohere Transcribe 2 (`cohere-2`) | 0.70 / 0.68 | 130초(단어 시각을 켠 측정) | 2.57GB |
+| Whisper large-v3 turbo (`whisper`) | 0.39 / 0.41 | 약 12분 | 1.61GB |
+
+Cohere Transcribe 2를 참고로 붙인 교정은 5분 클립 2개 × 전사본 2개 4쌍에서 4쌍 모두 참고 없는 교정보다 글자 오류율이 낮았고(−0.1~−1.0점), Whisper는 2쌍이었습니다.
+**Codex 교정은 조건당 1회**라 표본이 작고 의사 정답의 잡음 안이므로 방향성 근거일 뿐입니다. Cohere Transcribe 2는 단어 목록을 받지 못하고, 단어 시각 대신 30초 조각 단위로 남습니다.
+언어 감지는 2차 받아쓰기를 무엇으로 두든 Whisper가 하므로 Whisper 모델은 항상 받습니다.
 
 ## 준비물
 
-- **Apple Silicon Mac**: 켜져 있고 로그인된 상태(16GB에서 확인). 모델용 디스크 약 2.4GB(Qwen3를 고르면 약 5.6GB).
+- **Apple Silicon Mac**: 켜져 있고 로그인된 상태(16GB에서 확인). 모델용 디스크 약 2.4GB(2차 받아쓰기를 Cohere 2로 켜면 약 5.0GB, Qwen3를 고르면 약 5.6GB, 둘 다면 약 8.1GB).
 - **Homebrew와 `uv`, `ffmpeg`**: `brew install uv ffmpeg`
 - **요약 엔진**: [Codex CLI](https://github.com/openai/codex)(매일 사용 중) 또는
   [Claude Code](https://docs.anthropic.com/en/docs/claude-code), 구독 계정으로 로그인.
@@ -210,7 +224,7 @@ rm -rf ~/QuietClerk "$HOME/Library/Application Support/QuietClerk"
 
 [Releases](https://github.com/minigold92/quietclerk/releases)의 메뉴 막대 앱은 **처음 열 때 엔진을 설치합니다**.
 터미널·Homebrew 없이 **동의하고 엔진 설치**를 누르면 Apple Silicon, macOS 14 이상, 인터넷과
-충분한 여유 디스크(엔진 약 2GB + 모델 약 2.4GB, Qwen3는 약 5.6GB)를 점검하고 단계·모델별 완료·경과 시간을 보여 준 뒤 설정 마법사를 엽니다.
+충분한 여유 디스크(엔진 약 2GB + 모델 약 2.4GB, 2차 받아쓰기를 Cohere 2로 켜면 약 5.0GB, Qwen3를 고르면 약 5.6GB)를 점검하고 단계·모델별 완료·경과 시간을 보여 준 뒤 설정 마법사를 엽니다.
 엔진은 로그인할 때 시작하며 앱을 종료해도 계속 실행됩니다. 기존 CLI 설치는 그대로 사용합니다.
 앱 소유 엔진만 번들 버전·의존성 목록에 맞춰 롤백 있는 업데이트를 하고, 받기가 끊겨도 모델 캐시는 지우지 않습니다.
 
@@ -370,7 +384,7 @@ uv run --python 3.12 --no-project --with pytest --with pyyaml --with starlette -
 
 ## 라이선스
 
-이 코드는 MIT입니다. 모델은 각자의 라이선스를 따릅니다. Cohere Transcribe 2 Nano(Apache-2.0), Qwen3-ASR, Qwen3-ForcedAligner(Apache-2.0),
+이 코드는 MIT입니다. 모델은 각자의 라이선스를 따릅니다. Cohere Transcribe 2와 Nano(Apache-2.0), Qwen3-ASR, Qwen3-ForcedAligner(Apache-2.0),
 NVIDIA Nemotron 3 Diarization(OpenMDW-1.1), Whisper(MIT).
 
 Samsung, Galaxy는 Samsung Electronics의 상표입니다. 이 프로젝트는 어떤 녹음기·AI 업체와도 관계가 없습니다.

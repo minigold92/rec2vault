@@ -13,7 +13,8 @@ MODELS = {'diarize': 'mlx-community/Nemotron-3-Diarization',
           'asr': 'mlx-community/Qwen3-ASR-1.7B-8bit',
           'aligner': 'mlx-community/Qwen3-ForcedAligner-0.6B-8bit',
           'whisper': 'mlx-community/whisper-large-v3-turbo',
-          'cohere_nano': 'mlx-community/cohere-transcribe-2.0-nano-8bit'}
+          'cohere_nano': 'mlx-community/cohere-transcribe-2.0-nano-8bit',
+          'cohere_2': 'mlx-community/cohere-transcribe-2.0-8bit'}
 # Immutable snapshots shared by download sizing, prefetch and local inference.
 MODEL_REVISIONS = {
     MODELS['diarize']: '59ed2dbfc1346dcea9d423c71306a3a2499c568f',
@@ -21,12 +22,17 @@ MODEL_REVISIONS = {
     MODELS['aligner']: '0e1a68e91d815300c7c9754b2a7639378b23db15',
     MODELS['whisper']: 'a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb',
     MODELS['cohere_nano']: 'a672c2ff33b580749bd81473b4526a1a0b021e9f',
+    MODELS['cohere_2']: '062c60e1cbad7fdb2591235b569fb8ba6b709f8b',
 }
 QWEN_LANGUAGES = {'ko': 'Korean', 'en': 'English'}
-# Models of the stages that do not depend on settings. The transcribe stage follows `asr.model`.
-STAGE_MODELS = {'diarize': ('diarize',), 'detect_language': ('whisper',), 'second_pass': ('whisper',)}
+# Models of the stages that do not depend on settings. The transcribe stage follows `asr.model`, the second pass
+# `second_pass.model` (none when it is off); language detection keeps whisper whichever second-pass model is chosen.
+STAGE_MODELS = {'diarize': ('diarize',), 'detect_language': ('whisper',)}
 ASR_ROLES = {'cohere-nano': ('cohere_nano',), 'qwen3': ('asr', 'aligner')}
 DEFAULT_ASR = 'cohere-nano'
+SECOND_PASS_ROLES = {'off': (), 'cohere-2': ('cohere_2',), 'whisper': ('whisper',)}   # off loads no model
+DEFAULT_SECOND_PASS = 'off'
+SECOND_PASS_CHUNK_SEC = 30    # the second pass decodes 30 s chunks (one decode window each) with either model
 COHERE_SUBCHUNK_SEC = 15      # the retry size after a repetition loop or an alignment failure
 COHERE_WINDOW_SEC = 35        # the port decodes 35 s windows, split at quiet points; max_tokens counts per window
 # Alignment failures of the mlx-audio port (CTC labels outnumber audio frames, a piece outside the vocabulary,
@@ -38,14 +44,22 @@ def asr_model(settings):
     return (settings or {}).get('asr.model', DEFAULT_ASR)
 
 
+def second_pass_model(settings):
+    return (settings or {}).get('second_pass.model', DEFAULT_SECOND_PASS)
+
+
 def stage_models(stage, settings=None):
-    """Model roles one stage loads: fixed per stage, except transcribe, which follows `asr.model`."""
-    return ASR_ROLES[asr_model(settings)] if stage == 'transcribe' else STAGE_MODELS[stage]
+    """Model roles one stage loads: fixed per stage, except transcribe (`asr.model`) and second_pass (`second_pass.model`)."""
+    if stage == 'transcribe':
+        return ASR_ROLES[asr_model(settings)]
+    if stage == 'second_pass':
+        return SECOND_PASS_ROLES[second_pass_model(settings)]
+    return STAGE_MODELS[stage]
 
 
-def required_roles(model=DEFAULT_ASR):
-    """Every role a processed recording needs when `model` does the first transcription, in MODELS order."""
-    needed = {*STAGE_MODELS['diarize'], *STAGE_MODELS['detect_language'], *STAGE_MODELS['second_pass'], *ASR_ROLES[model]}
+def required_roles(model=DEFAULT_ASR, second_pass=DEFAULT_SECOND_PASS):
+    """Every role a processed recording needs for these two choices, in MODELS order."""
+    needed = {*STAGE_MODELS['diarize'], *STAGE_MODELS['detect_language'], *ASR_ROLES[model], *SECOND_PASS_ROLES[second_pass]}
     return tuple(role for role in MODELS if role in needed)
 
 
@@ -250,23 +264,24 @@ class MLXBackend:
         """One line the stage wrapper copies to the engine log: reason codes and positions only, never text."""
         print('QC_ASR_NOTE ' + ' '.join([f'reason={reason}'] + [f'{k}={v}' for k, v in fields.items()]), flush=True)
 
-    def _cohere_piece(self, model, piece, sr, language, offset, chunk, *, split):
+    def _cohere_piece(self, model, piece, sr, language, offset, chunk, *, split, words=True):
         """Rows (seconds from the chunk start), token-capped rows and whether 15 s pieces were used, for one piece.
 
-        The port aligns while it decodes, so an alignment error loses the whole call. Never lose the text:
-        retry on 15 s pieces, and when a piece still cannot be aligned keep its segments as rows of segment
-        length (decoding again without alignment)."""
+        With `words`, the port aligns while it decodes, so an alignment error loses the whole call. Never lose the
+        text: retry on 15 s pieces, and when a piece still cannot be aligned keep its segments as rows of segment
+        length (decoding again without alignment). Without `words` there is nothing to align: one row per decode
+        window, spanning the window."""
         limit = token_limit(min(len(piece) / sr, COHERE_WINDOW_SEC))
         options = {'language': language, 'transcript_mode': 'verbatim', 'max_tokens': limit}
-        aligned = True
+        aligned = words
         try:
-            result = model.generate(piece, word_timestamps=True, **options)
+            result = model.generate(piece, word_timestamps=words, **options)
         except ValueError as exc:
-            if not ALIGNMENT_ERROR.search(str(exc)):
+            if not words or not ALIGNMENT_ERROR.search(str(exc)):
                 raise
             if split and len(piece) > COHERE_SUBCHUNK_SEC * sr:
                 self._note('align_failed', chunk=chunk, retry='subchunks')
-                rows, capped = self._cohere_split(model, piece, sr, language, offset, chunk)
+                rows, capped = self._cohere_split(model, piece, sr, language, offset, chunk, words=words)
                 return rows, capped, True
             self._note('align_failed', chunk=chunk, start=round(offset, 1), fallback='segment_rows')
             aligned = False
@@ -288,44 +303,56 @@ class MLXBackend:
                                'text': ' '.join(r['text'] for r in last), 'why': 'token_cap'})
         return [row for rows in segments for row in rows], capped, False
 
-    def _cohere_split(self, model, chunk, sr, language, offset, chunk_index):
+    def _cohere_split(self, model, chunk, sr, language, offset, chunk_index, *, words=True):
         rows, capped = [], []
         for first, last in balanced_chunks(len(chunk), sr, COHERE_SUBCHUNK_SEC):
             piece_rows, piece_capped, _ = self._cohere_piece(
-                model, chunk[first:last], sr, language, offset + first / sr, chunk_index, split=False)
+                model, chunk[first:last], sr, language, offset + first / sr, chunk_index, split=False, words=words)
             rows.extend(piece_rows)
             capped.extend(piece_capped)
         return rows, capped
 
-    def _transcribe_cohere(self, wav, lang):
+    def _transcribe_cohere(self, wav, lang, *, role='cohere_nano', chunk_sec=60, words=True):
+        """Cohere decoding shared by the first transcription (Nano, 60 s chunks, model word times) and the second
+        pass (the 2B model, 30 s chunks, segment rows)."""
         from mlx_audio.stt import load
         audio, sr = read_audio(wav)
-        model = load(self._model('cohere_nano'))
-        words, dropped = [], []
+        model = load(self._model(role))
+        rows_all, dropped = [], []
         silent = self._silence_check(audio, sr)
-        for index, (first, last) in enumerate(balanced_chunks(len(audio), sr)):
+        for index, (first, last) in enumerate(balanced_chunks(len(audio), sr, chunk_sec)):
             chunk = audio[first:last]
-            rows, capped, subdivided = self._cohere_piece(model, chunk, sr, lang, 0.0, index, split=True)
+            rows, capped, subdivided = self._cohere_piece(model, chunk, sr, lang, 0.0, index, split=True, words=words)
             if has_loop(rows) and not subdivided and len(chunk) > COHERE_SUBCHUNK_SEC * sr:
                 self._note('repetition', chunk=index, retry='subchunks')
-                rows, capped = self._cohere_split(model, chunk, sr, lang, 0.0, index)
+                rows, capped = self._cohere_split(model, chunk, sr, lang, 0.0, index, words=words)
             rows = validate_output(smooth_order(rows), len(chunk) / sr, words=True)
             rows, removed = clean_rows(rows, lambda a, b: silent(first / sr + a, first / sr + b))
-            words.extend({**r, 'start': r['start'] + first / sr, 'end': r['end'] + first / sr} for r in rows)
+            rows_all.extend({**r, 'start': r['start'] + first / sr, 'end': r['end'] + first / sr} for r in rows)
             dropped.extend({**r, 'start': r['start'] + first / sr, 'end': r['end'] + first / sr}
                            for r in capped + removed)
-        words, removed = clean_rows(smooth_order(words), silent)
-        return {'words': words, 'dropped': sorted(dropped + removed, key=lambda r: r['start'])}
+        rows_all, removed = clean_rows(smooth_order(rows_all), silent)
+        return {'words': rows_all, 'dropped': sorted(dropped + removed, key=lambda r: r['start'])}
 
     def second_pass(self, wav, lang):
-        import mlx_whisper
+        choice = second_pass_model(self.settings)
+        if choice == 'off':
+            return {'words': [], 'dropped': []}   # the stage skips the worker when off; no model is loaded either way
         if lang not in QWEN_LANGUAGES:
             raise InvalidOutput('unsupported transcription language')
+        if choice == 'whisper':
+            return self._second_pass_whisper(wav, lang)
+        # Segment rows, not word times: the second pass is only read as text per time window (transcript.window_text),
+        # and without alignment the port's word-alignment errors on repetition loops cannot occur.
+        return self._transcribe_cohere(wav, lang, role='cohere_2', chunk_sec=SECOND_PASS_CHUNK_SEC, words=False)
+
+    def _second_pass_whisper(self, wav, lang):
+        import mlx_whisper
         audio, sr = read_audio(wav)
         terms = bias_terms(self.settings)
         silent = self._silence_check(audio, sr)
         words, dropped = [], []
-        for first, last in balanced_chunks(len(audio), sr, 30):
+        for first, last in balanced_chunks(len(audio), sr, SECOND_PASS_CHUNK_SEC):
             chunk = audio[first:last]
             limit = token_limit(len(chunk) / sr, whisper=True)
             options = {'path_or_hf_repo': self._model('whisper'), 'language': lang,

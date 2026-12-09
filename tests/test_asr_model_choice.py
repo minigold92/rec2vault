@@ -61,12 +61,13 @@ def test_transcribe_models_follow_the_setting_and_other_stages_do_not():
     assert mlx.stage_models('transcribe', {}) == ('cohere_nano',)
     assert mlx.stage_models('transcribe', {'asr.model': 'cohere-nano'}) == ('cohere_nano',)
     assert mlx.stage_models('transcribe', {'asr.model': 'qwen3'}) == ('asr', 'aligner')
-    for stage in ('diarize', 'detect_language', 'second_pass'):
+    for stage in ('diarize', 'detect_language'):
         assert mlx.stage_models(stage, {'asr.model': 'qwen3'}) == mlx.stage_models(stage, {}) == mlx.STAGE_MODELS[stage]
     assert mlx.MODELS['cohere_nano'] == 'mlx-community/cohere-transcribe-2.0-nano-8bit'
     assert mlx.MODEL_REVISIONS[mlx.MODELS['cohere_nano']] == NANO_REVISION
-    assert mlx.required_roles('cohere-nano') == ('diarize', 'whisper', 'cohere_nano')
-    assert mlx.required_roles('qwen3') == ('diarize', 'asr', 'aligner', 'whisper')
+    assert mlx.required_roles('cohere-nano', 'whisper') == ('diarize', 'whisper', 'cohere_nano')
+    assert mlx.required_roles('qwen3', 'whisper') == ('diarize', 'asr', 'aligner', 'whisper')
+    assert mlx.required_roles('cohere-nano') == ('diarize', 'whisper', 'cohere_nano')   # the default set: the second pass is off
 
 
 def test_worker_reports_the_models_of_the_chosen_transcription(tmp_path, capsys):
@@ -136,10 +137,10 @@ def test_changing_the_model_redoes_transcribe_only(tmp_path, monkeypatch):
     assert 'alignment' in first and 'cohere' not in first
     assert cohere['cohere']['transcript_mode'] == 'verbatim' and cohere['cohere']['word_timestamps'] and 'alignment' not in cohere
     asr = keep(tmp_path, 'asr.json', 'transcribe', first)
-    alt = keep(tmp_path, 'alt.json', 'second_pass', models._params('second_pass', qwen))
     assert artifacts.reusable(asr, 'transcribe', {}, first)
     assert not artifacts.reusable(asr, 'transcribe', {}, cohere)
-    # the second pass and the earlier stages do not depend on the choice
+    # the second pass (its own setting) and the earlier stages do not depend on the choice
+    alt = keep(tmp_path, 'alt.json', 'second_pass', models._params('second_pass', qwen))
     assert artifacts.reusable(alt, 'second_pass', {}, models._params('second_pass', nano))
     for stage in ('diarize', 'detect_language'):
         assert models._params(stage, qwen) == models._params(stage, nano)
@@ -157,7 +158,11 @@ def test_cohere_cache_ignores_the_word_list_but_not_replacements(tmp_path, monke
     out = keep(tmp_path, 'asr.json', 'transcribe', params)
     ctx.settings['vocabulary.terms'] = ['책마루']   # Cohere cannot take it: its text is the same
     assert artifacts.reusable(out, 'transcribe', {}, models._params('transcribe', ctx))
-    assert 'vocabulary.terms' in models._params('second_pass', ctx)   # the second pass still takes it
+    ctx.settings['second_pass.model'] = 'cohere-2'
+    assert 'vocabulary.terms' not in models._params('second_pass', ctx)   # nor can the Cohere 2 second pass
+    ctx.settings['second_pass.model'] = 'whisper'
+    assert models._params('second_pass', ctx)['vocabulary.terms'] == ['책마루']   # the whisper second pass still takes it
+    del ctx.settings['second_pass.model']
     ctx.settings['vocabulary.replace'] = [{'from': '책마루', 'to': '책나무'}]
     assert not artifacts.reusable(out, 'transcribe', {}, models._params('transcribe', ctx))
 
@@ -405,20 +410,20 @@ def hub(tmp_path, monkeypatch):
 
 
 def test_download_size_counts_only_the_chosen_transcription_models(hub):
-    assert set(downloads.download_sizes('cohere-nano')) == {
+    assert set(downloads.download_sizes('cohere-nano', 'whisper')) == {
         mlx.MODELS['diarize'], mlx.MODELS['whisper'], mlx.MODELS['cohere_nano']}
-    assert set(downloads.download_sizes('qwen3')) == {
+    assert set(downloads.download_sizes('qwen3', 'whisper')) == {
         mlx.MODELS['diarize'], mlx.MODELS['whisper'], mlx.MODELS['asr'], mlx.MODELS['aligner']}
-    assert sum(downloads.download_sizes('cohere-nano').values()) == 3 * 102
-    assert sum(downloads.download_sizes('qwen3').values()) == 4 * 102
+    assert sum(downloads.download_sizes('cohere-nano', 'whisper').values()) == 3 * 102
+    assert sum(downloads.download_sizes('qwen3', 'whisper').values()) == 4 * 102
 
 
 def test_prefetch_fetches_the_chosen_models_and_says_how_many(hub, capsys):
-    downloads.prefetch(app_progress=True, asr_model='cohere-nano')
+    downloads.prefetch(app_progress=True, asr_model='cohere-nano', second_pass='whisper')
     assert hub.fetched == [mlx.MODELS['diarize'], mlx.MODELS['whisper'], mlx.MODELS['cohere_nano']]
     assert '3/3' in capsys.readouterr().out
     hub.fetched.clear()
-    downloads.prefetch(asr_model='qwen3')
+    downloads.prefetch(asr_model='qwen3', second_pass='whisper')
     assert hub.fetched == [mlx.MODELS[r] for r in ('diarize', 'asr', 'aligner', 'whisper')]
 
 
@@ -430,6 +435,7 @@ def test_prefetch_follows_settings_toml_and_defaults_to_nano(hub, tmp_path, monk
     assert downloads.configured_asr_model() == 'qwen3'
     downloads.prefetch()
     assert mlx.MODELS['asr'] in hub.fetched and mlx.MODELS['cohere_nano'] not in hub.fetched
+    assert mlx.MODELS['cohere_2'] not in hub.fetched   # the second pass is off unless its own setting says otherwise
     settings.write_text('"asr.model" = "nonsense"\n')
     assert downloads.configured_asr_model() == 'cohere-nano'
     settings.write_text('this is not toml')
@@ -439,13 +445,13 @@ def test_prefetch_follows_settings_toml_and_defaults_to_nano(hub, tmp_path, monk
 
 def test_unreadable_hub_metadata_reserves_the_size_of_the_chosen_set(hub, capsys):
     hub.state.offline = True
-    hub.state.free = downloads.FULL_MODEL_BYTES['cohere-nano'] + downloads.WORKING_BYTES - 1
-    with pytest.raises(OSError, match='requires 5.00 GB'):
-        downloads.prefetch(asr_model='cohere-nano')
-    assert '전체 크기 3 GB' in capsys.readouterr().err and hub.fetched == []
-    with pytest.raises(OSError, match='requires 8.00 GB'):
-        downloads.prefetch(asr_model='qwen3')
-    assert '전체 크기 6 GB' in capsys.readouterr().err
+    hub.state.free = downloads.full_model_bytes('cohere-nano', 'whisper') + downloads.WORKING_BYTES - 1
+    with pytest.raises(OSError, match='requires 4.45 GB'):
+        downloads.prefetch(asr_model='cohere-nano', second_pass='whisper')
+    assert '전체 크기 2.45 GB' in capsys.readouterr().err and hub.fetched == []
+    with pytest.raises(OSError, match='requires 7.65 GB'):
+        downloads.prefetch(asr_model='qwen3', second_pass='whisper')
+    assert '전체 크기 5.65 GB' in capsys.readouterr().err
 
 
 def test_prefetch_command_line_takes_the_model(monkeypatch):
@@ -455,7 +461,8 @@ def test_prefetch_command_line_takes_the_model(monkeypatch):
     downloads.main()
     monkeypatch.setattr(sys, 'argv', ['models', 'prefetch'])
     downloads.main()
-    assert asked == [{'app_progress': False, 'asr_model': 'qwen3'}, {'app_progress': False, 'asr_model': None}]
+    assert asked == [{'app_progress': False, 'asr_model': 'qwen3', 'second_pass': None},
+                     {'app_progress': False, 'asr_model': None, 'second_pass': None}]
 
 
 def test_installer_hands_its_settings_file_to_the_model_check(tmp_path, monkeypatch):
@@ -509,10 +516,10 @@ from test_server_screens import UPDATE_UI_HARNESS, needs_node, run_ui, word_sett
 ASR_TEXT = {
     'ko': {'nav': '받아쓰기 모델', 'section': '받아쓰기 모델', 'help': '녹음을 글자로 옮기는 첫 단계', 'apply': '다음 녹음부터 적용',
            'options': ['Cohere Nano (빠름)', 'Qwen3 (이전 방식)'],
-           'one_line': '단어장을 받지 못해서, 이 모델을 쓰면 단어장은 2차 받아쓰기와 교정에만 쓰여요'},
+           'one_line': '단어장을 받지 못해서, 이 모델을 쓰면 단어장은 교정과(켜 둔 경우) 2차 받아쓰기에만 쓰여요'},
     'en': {'nav': 'Model', 'section': 'Transcription model', 'help': 'The first step, from speech to text', 'apply': 'Applies from the next recording',
            'options': ['Cohere Nano (fast)', 'Qwen3 (earlier)'],
-           'one_line': 'It cannot take a word list, so with it the word list reaches only the second pass and the correction'},
+           'one_line': 'It cannot take a word list, so with it the word list reaches only the correction and, when it is on, the second pass'},
 }
 
 

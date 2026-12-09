@@ -11,7 +11,7 @@ from quietclerk.backends.mlx import MODEL_REVISIONS, model_snapshot
 
 @pytest.fixture
 def hub(tmp_path, monkeypatch):
-    repos = models.selected_repos('cohere-nano')   # the default set: diarization, whisper, Cohere Nano
+    repos = models.selected_repos('cohere-nano')   # the default set: diarization, whisper (language detection), Cohere Nano; the second pass is off
     cached = {}
     downloads = []
     state = SimpleNamespace(free=models.WORKING_BYTES, offline=False, metadata=[])
@@ -83,11 +83,12 @@ def test_cached_models_still_need_processing_floor(hub):
 
 def test_metadata_failure_reserves_full_set_and_logs_fallback(hub, capsys):
     hub.state.offline = True
-    hub.state.free = models.FULL_MODEL_BYTES['cohere-nano'] + models.WORKING_BYTES - 1
-    with pytest.raises(OSError, match='requires 5.00 GB'):
+    assert models.full_model_bytes() == 2_450_000_000   # the default set, measured 2.38 GB
+    hub.state.free = models.full_model_bytes() + models.WORKING_BYTES - 1
+    with pytest.raises(OSError, match='requires 4.45 GB'):
         models.prefetch()
     assert hub.downloads == []
-    assert '전체 크기 3 GB' in capsys.readouterr().err
+    assert '전체 크기 2.45 GB' in capsys.readouterr().err
     hub.state.free += 1
     models.prefetch()
     assert len(hub.downloads) == 3

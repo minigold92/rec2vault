@@ -1,4 +1,4 @@
-// ---- the transcription model choice in settings (contract 3.3 asr.model, 10.12). Spliced into the harness like ui_inbox_scenarios.js.
+// ---- the transcription model choices in settings (contract 3.3 asr.model and second_pass.model, 10.12, 10.13). Spliced into the harness like ui_inbox_scenarios.js.
 async function openAsrSettings({lang, settings, locked = []}) {
   const w = await boot({lang, screen: 'settings', first: BODIES.current});
   w.saved = {...settings};
@@ -30,6 +30,22 @@ Object.assign(scenarios, {
     seen.saved = {bodies: savedBodies(), saveOff: saveButton().disabled};
     w.fail = {status: 400, body: {field: 'asr.model', error: 'expected cohere-nano or qwen3'}};
     qa('[data-key="asr.model"] input[type="radio"]').find((r) => r.value === 'cohere-nano').dispatchEvent({type: 'change'});
+    await save();
+    seen.refused = {banner: text(q('.banner.err')), saves: savedBodies().length};
+    return seen;
+  },
+  async secondPassModel({lang, settings}) {
+    const w = await openAsrSettings({lang, settings});
+    const field = q('[data-key="second_pass.model"]');
+    const radios = () => qa('[data-key="second_pass.model"] input[type="radio"]').map((r) => ({value: r.value, checked: !!r.checked, label: text(r.parentNode)}));
+    const seen = {label: text(field.querySelector('label')), help: text(field.querySelector('.help')), tags: text(field.querySelector('.tags')),
+      explain: text(q('#s-asr .stack')), initial: radios(), bar: barText()};
+    qa('[data-key="second_pass.model"] input[type="radio"]').find((r) => r.value === 'cohere-2').dispatchEvent({type: 'change'});
+    seen.chosen = {bar: barText()};
+    await save();
+    seen.saved = {bodies: savedBodies(), saveOff: saveButton().disabled};
+    w.fail = {status: 400, body: {field: 'second_pass.model', error: 'expected off, cohere-2 or whisper'}};
+    qa('[data-key="second_pass.model"] input[type="radio"]').find((r) => r.value === 'off').dispatchEvent({type: 'change'});
     await save();
     seen.refused = {banner: text(q('.banner.err')), saves: savedBodies().length};
     return seen;

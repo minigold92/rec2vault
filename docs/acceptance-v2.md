@@ -149,8 +149,21 @@ S1 최종 회귀(2026-11-11): `CONTRIBUTING.md`의 전체 Python 명령 **950 �
 | 설정 검증·저장·API 스키마·화면(두 언어) | **가정**: `tests/test_asr_model_choice.py`(설정 값·거부·저장, 스키마, 설정 화면 라디오·저장 본문·거부 표시). 화면은 node 가짜 DOM |
 | 모델 역할 선택, 실행 기록 model_ids, 재사용 규칙 | **가정**: `test_transcribe_models_follow_the_setting_and_other_stages_do_not`, `test_worker_reports_the_models_of_the_chosen_transcription`, `test_changing_the_model_redoes_transcribe_only`(transcribe만 다시, second_pass·앞 단계 재사용, revision 변경도 무효), `test_qwen3_keeps_the_cache_key_it_had_before_the_setting_existed` |
 | Cohere 받아쓰기 규칙(옵션, 단어 목록 미전달, 반복 15초 재시도→`dropped`, 정렬 오류→하위 조각→세그먼트 행, 토큰 한도, 침묵 문구) | **가정**: 가짜 모델 시험 13개(+ Qwen3 선택이 Qwen 모델을 불러오는지 1개). 로그에 회의 내용 없음 확인 |
-| 내려받기 크기·prefetch·설치 확인·앱 업데이트 | **가정**: 오프라인 가짜 허브 시험(선택별 모델 집합과 크기, 메타데이터 실패 시 3GB·6GB 상한, `--asr`, 설치기가 settings 경로 전달, 앱 업데이트는 없는 모델만 받음) |
+| 내려받기 크기·prefetch·설치 확인·앱 업데이트 | **가정**: 오프라인 가짜 허브 시험(선택별 모델 집합과 크기, 메타데이터 실패 시 역할별 상한의 합(2차 받아쓰기 선택이 생긴 뒤 계약 10.13절), `--asr`, 설치기가 settings 경로 전달, 앱 업데이트는 없는 모델만 받음) |
 | mlx-audio 0.6.10에서 Nemotron·Qwen3·Whisper·Cohere | **실제 입력**: 이 MacBook, 잠금 파일(`app/engine-requirements.txt`)대로 설치한 새 환경(mlx 0.32.4, huggingface-hub 2.4.0), 오프라인 캐시, 5분 클립 A(302초)를 `python -m quietclerk.worker`와 단계 래퍼(`stages.models._model`, 실제 모델 ID 확인)로 통과. 화자 분리 1.7초·0.35GB·143구간, Cohere Nano 3.4초·1.03GB·539단어·dropped 0, Qwen3 33.8초·4.31GB·533단어·dropped 0(단어 목록 없이), Whisper 2차 16.5초·2.06GB·471단어. 결과 텍스트는 기록하지 않음 |
 | 전체 회의 한 건 | **실제 입력**: 클립 F3(2,495초) Nano 22.1초·2.89GB·4,758단어·dropped 0. 한 조각이 정렬 오류를 내어 하위 조각 재시도로 텍스트를 잃지 않고 끝남(로그 1줄: `reason=align_failed chunk=1 retry=subchunks`) |
 | 모델 prefetch 실제 경로 | **실제**: 다른 도구가 받아 둔 Nano 스냅샷에 `README.md`·`.gitattributes`가 없어 `local_files_only` 열기가 `ModelMissing`이었고, `python -m quietclerk.models prefetch --asr cohere-nano`가 빠진 파일만 받아 해결 |
 | 미확인 | Mac mini(운영)에서의 실행·업데이트 경로, 앱 번들(Tauri) 재빌드, 정확도 재측정(이 문서의 CER은 메인 실측값), 앱 소유 엔진의 실제 업데이트 중 모델 받기 |
+
+## 2차 받아쓰기 `second_pass.model`: 끔(기본)·Cohere 2·Whisper (2026-12-09, 계약 10.13절)
+
+| 항목 | 수준·실행 증거 |
+|---|---|
+| 설정 검증·저장·API 스키마·화면(두 언어) | **가정**: `tests/test_second_pass_model.py`(기본값 `off`와 값 없는 설정 파일, 값·거부·저장, 스키마, 설정 화면 라디오 3개·기본 선택·비용 문구·저장 본문·거부 표시). 화면은 node 가짜 DOM |
+| 끔: 모델 미로드·빈 가설·교정 프롬프트·재사용 범위 | **가정**: `test_off_second_pass_loads_no_model_and_leaves_an_empty_hypothesis`(워커·모델 ID 조회 없음, `not_run`, 빈 파일), `test_off_second_pass_is_the_same_file_whatever_else_is_set`, `test_switching_the_second_pass_redoes_it_and_what_follows_but_nothing_before`(끔↔cohere-2·whisper 전환), `test_correction_asks_without_a_reference_paragraph_when_the_second_pass_is_off`(양 언어, 켜면 문단이 붙는 대조 포함). 가짜 LLM, 실제 `codex exec`·실제 회의는 쓰지 않음 |
+| 모델 역할 선택, 실행 기록 model_ids, 재사용 규칙 | **가정**: `test_second_pass_models_follow_the_setting_and_language_detection_keeps_whisper`, `test_worker_reports_the_models_of_the_chosen_second_pass`, `test_changing_the_second_pass_model_redoes_only_the_second_pass`(second_pass만 다시, 앞 단계 재사용, revision 변경도 무효), `test_whisper_second_pass_keeps_the_cache_key_it_had_before_the_setting_existed` |
+| Cohere 2 2차 받아쓰기 규칙(30초 조각, 단어 시각 없음, 단어 목록 미전달·캐시 키 제외, 반복 15초 재시도→`dropped`, 토큰 한도, 침묵 문구) | **가정**: 가짜 모델 시험 8개. 정렬 경로(`word_timestamps=True`)는 한 번도 부르지 않는지, 정렬과 무관해 보이는 `ValueError`를 삼키지 않는지 포함 |
+| `window_text`가 세그먼트 행을 자르는 방식 | **가정**: 합성 30초 행 6개로 창 경계 포함·제외, 이웃 창 사이에 빠지는 행 없음, 단어 행·길이 없는 행. 이전 코드에서 실패함을 확인 |
+| 내려받기 크기 | **가정**: 오프라인 가짜 허브(기본=끔은 diarize·whisper·Nano 3개 2.45GB 상한(실측 2.38GB), `cohere-2`를 고를 때만 4개, 업데이트는 설정에 따라 없는 모델만, 설정 파일·`--second-pass off|cohere-2|whisper`). 역할별 상한이 실측 스냅샷 크기 이상 110% 이하인지는 이 MacBook 캐시에서 잰 바이트 수와 비교 |
+| 워커 경로 실제 실행 | **실제 입력**: 이 MacBook, mlx-audio 0.6.10 새 환경, 오프라인 캐시(`HF_HUB_OFFLINE=1`), `python -m quietclerk.worker --stage second_pass`. 5분 클립 A 9.9초·최대 2.78GB·11행·dropped 0, 전체 회의 F3(2,495초) 32.4초·3.05GB·84행·dropped 0. 반복·정렬 오류 로그 0줄. 결과 텍스트는 기록하지 않음 |
+| 미확인 | 반복 루프가 실제로 난 조각에서의 동작(F3은 이번엔 반복이 없었음, 반복 경로는 가짜 모델로만), Mac mini(운영)에서의 시간·메모리·업데이트 경로, 앱 번들 재빌드, 교정 품질(용어·고유명사) 재측정, 실제 `codex exec` 호출 |

@@ -26,7 +26,9 @@ export function footerBar(footer, {step, next, nextHref, nextOn, nextDisabled, n
   syncEngineControls(footer);
 }
 
-// Cohere Nano set (about 2.4 GB of models) plus the engine's 2 GB working floor; Qwen3 needs more, which Settings says.
+// Default set (diarization, whisper for language detection, Cohere Nano: about 2.4 GB of models, the second pass is off)
+// plus the engine's 2 GB working floor; Cohere 2 as the second pass (+2.6 GB) or Qwen3 as the first transcription
+// (+3.2 GB) need more, which Settings says.
 const NEED_BYTES = 4.5 * 1024 ** 3;
 const tile = (cls, mark, name, text, value) => h('li', {class: cls},
   h('span', {class: 'mk'}, mark), h('span', null, h('span', {class: 'nm'}, name), h('br'), h('span', {class: 'muted'}, text)),
@@ -63,7 +65,7 @@ async function step1({content, footer}) {
       : tile('todo', '', L('메모리', 'Memory'), L('메모리 크기를 읽지 못했어요.', 'Couldn\'t read the memory size.'), '—'));
     const enough = c.disk_free_bytes >= NEED_BYTES;
     out.push(enough
-      ? tile('done', '✓', L('저장 공간', 'Disk'), L('모델 약 2.4GB와 작업 공간이 들어가요(Qwen3를 고르면 약 5.6GB). 2GB 아래로 내려가면 처리를 멈춰요.', 'Fits the models (about 2.4 GB; about 5.6 GB with Qwen3) and working files. Processing stops below 2 GB free.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`))
+      ? tile('done', '✓', L('저장 공간', 'Disk'), L('모델 약 2.4GB와 작업 공간이 들어가요(2차 받아쓰기를 Cohere 2로 켜면 약 5.0GB, Qwen3를 고르면 약 5.6GB). 2GB 아래로 내려가면 처리를 멈춰요.', 'Fits the models (about 2.4 GB; about 5.0 GB with Cohere 2 as the second pass, about 5.6 GB with Qwen3) and working files. Processing stops below 2 GB free.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`))
       : tile('fail', '✕', L('저장 공간', 'Disk'), L('모델 약 2.4GB를 받고도 2GB가 남아야 해요. 공간을 비운 뒤 다시 점검해 주세요.', 'You need room for the models (about 2.4 GB) plus 2 GB left. Free up space, then check again.'), L(`여유 ${gigabytes(c.disk_free_bytes)}`, `${gigabytes(c.disk_free_bytes)} free`)));
     for (const [name, tool, why] of [['ffmpeg', c.ffmpeg, L('녹음을 변환하는 데 필요해요.', 'Needed to convert recordings.')], ['uv', c.uv, L('파이썬 환경을 만드는 데 필요해요.', 'Needed to create the Python environment.')]]) {
       out.push(tool.installed
@@ -112,7 +114,7 @@ async function step2({content, footer}) {
             btn({small: true, icon: 'copy', label: L('복사', 'Copy'), on: {click: async () => {
               try { await navigator.clipboard.writeText(command); announce(L('복사했어요', 'Copied')); } catch (_) { /* clipboard blocked */ }
             }}}))))),
-      h('p', {class: 'small muted'}, L('설정에서 받아쓰기 모델을 Qwen3로 바꿨다면 같은 명령이 Qwen3 모델(4개, 약 5.6GB)을 받아요.', 'If you chose Qwen3 as the transcription model in Settings, the same command downloads the Qwen3 models (four, about 5.6 GB).')),
+      h('p', {class: 'small muted'}, L('설정에서 받아쓰기 모델을 바꿨다면 같은 명령이 고른 모델을 받아요(Qwen3는 약 3.2GB 더, 2차 받아쓰기를 Cohere 2로 켜면 약 2.6GB 더).', 'If you chose other transcription models in Settings, the same command downloads those (Qwen3 adds about 3.2 GB; Cohere 2 as the second pass adds about 2.6 GB).')),
       h('p', {class: 'small muted'}, L('Hugging Face에서 받고, 녹음은 보내지 않아요. 남은 시간은 회선마다 달라 짐작하지 않아요.', 'Downloads come from Hugging Face; no recordings are sent. Time left depends on your connection, so we don\'t guess it.')));
     footerBar(footer, {step: 2, nextHref: '/setup/3', nextLabel: L('다음: 회의록 위치', 'Next: notes folder'),
       why: L('모델이 받아졌는지 화면에서 확인할 수 없어서, 이 단계는 확인하지 않고 넘어가요.', 'The screen can\'t check whether the models are downloaded, so this step is not verified.')});

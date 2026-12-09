@@ -134,7 +134,10 @@ Qwen3-ForcedAligner 0.6B가 단어 시각을 찾으며, 단어 목록을 받아�
 상당히 틀렸습니다. 예를 들어 `{"start": 59.8696875, "end": 60.2696875, "text": "저도"}, {"start": 60.5896875, "end": 60.9896875, "text": "찾아보"}`
 에서 대본의 「좋다고」가 「찾아보」가 됐습니다.
 
-### second_pass: 두 번째 의견
+### second_pass: 두 번째 의견 (기본은 끔)
+
+기본값(`second_pass.model = "off"`)에서는 이 단계가 아무것도 하지 않습니다. 모델을 부르지 않고 빈 결과를 쓰며 단계는
+`not_run`으로 남고, 아래 교정은 참고 전사 없이 돕니다. 이 절의 예시는 켰을 때 무엇을 얻는지 보여 줍니다.
 
 **입력** `audio.wav`, `detect_language.json` → **출력** [`second_pass.json`](examples/demo-meeting/work/second_pass.json)(단어 225개)
 
@@ -147,6 +150,13 @@ Whisper large-v3 turbo가 같은 오디오를 독립적으로 받아씁니다. *
 `{"start": 1.96, "end": 2.6, "text": "랩책마루"}`로 틀렸습니다. 반대로 위의 「찾아보」 구간은 Whisper가
 `저도 좋다고 생각합니다. 다만 연장 버튼을 눌렀을 때 API 응답이 누르면 사용자가 여러 번 누를 수 있어요.`
 로 훨씬 가깝게 들었습니다. 한쪽이 틀린 곳을 다른 쪽이 메우는 것이 이 단계의 목적입니다.
+
+위 예시는 Whisper(`second_pass.model = "whisper"`, 이전 방식)로 만든 것입니다. `second_pass.model = "cohere-2"`로 켜면
+Cohere Transcribe 2(2B, 8비트)가 몇 배 빠르게 2차 받아쓰기를 합니다. 30초 조각으로 받아쓰고 **단어 시각 대신 조각 하나를
+통째로 한 행**으로 남깁니다. 교정 단계가 이 글을 시간창 단위로만 읽고, 단어 정렬을 하지 않으면 정렬기의 반복 오류도
+나지 않기 때문입니다. 행은 자기 길이의 절반 이상이 창(앞뒤 5초 포함) 안에 있을 때 그 창의 참고 글에 들어갑니다. 반복
+루프는 1차와 같이 잘라 목록에 남기고, 무음에서 지어낸 문구는 그 조각 전체가 조용할 때만 지웁니다. Nano처럼 단어 목록을
+받지 못하고(Whisper는 받음), 언어 감지는 어느 쪽이든 Whisper가 합니다.
 
 ### turns: 단어와 목소리 합치기
 
@@ -462,6 +472,7 @@ external_text_to:
 | 화자 분리와 받아쓰기는 **로컬**에서 | 음성이 기기 밖으로 나가지 않고 분당 요금이 없음 | Apple Silicon Mac 필요, 모델 가중치 약 5 GB | 최대 메모리 5.1 GB, 한 시간 분량 약 7분([benchmark](benchmark.md#full-recordings)) |
 | Cohere Transcribe 2 Nano를 대화록으로(기본), Qwen3-ASR + aligner는 선택 | 실제 한국어 회의 4건에서 삼성·클로바 전사본에 가장 가깝고(글자 오류율 13.7 / 17.0%, Qwen3 17.0 / 19.3%, 2026-12-09, MacBook M3 Max) 4.8배 빠름(2시간 25분을 80초 대 383초). 단어 시각을 모델이 냄. Qwen3는 이 회의들에서 반복이 없었고 단어 목록을 받음 | Nano는 단어 목록을 받지 못하고, 반복 1회(6단어)가 있었으며, 한국어 단어 시각은 제작사가 아니라 화자 일치율로만 확인함 | [contracts-v2.md 10.12절](contracts-v2.md), Qwen3는 [benchmark](benchmark.md#full-recordings) |
 | Whisper turbo는 **힌트로만** | 가장 빠르지만 네 녹음 모두 꼴찌이고 텍스트의 6~9%를 빠뜨림 | 오디오를 한 번 더 처리 | [benchmark](benchmark.md#full-recordings) |
+| 2차 받아쓰기는 기본이 끔, 켜면 Cohere Transcribe 2나 Whisper | 1차가 Nano가 된 뒤로는 2차의 이득이 글자 오류율 1점 이내라 꺼 두면 회의당 약 2분과 2.6GB를 아낌. 켜면 Cohere 2는 1차와 다르게 받아 적은 곳이 실제 오류인 비율이 70%(Whisper 39%)이고 시간은 Whisper의 약 1/4이며 Codex 교정 시험 4쌍 모두 개선 | 끄면 교정에 두 번째 의견이 없음. 켜면 모델 2.6GB, 단어 시각 대신 세그먼트 행, 단어 목록 못 받음. 삼성·클로바 전사본 대비 회의 4개 기준이며, 교정 실험은 5분 클립 2개에 조건당 1회 | contracts-v2.md §10.13 |
 | LLM 교정은 텍스트만, 2차 받아쓰기를 붙여서 | 문맥만 준 교정은 CLOVA 대비 문자 오류율을 1~2포인트, 2차 인식기까지 주면 약 1포인트 더 낮춤 | 텍스트가 기기 밖으로 나감. 맞는 단어를 바꾸기도 함 | [benchmark](benchmark.md#correction-with-a-subscription-cli-two-5-minute-clips)(5분 구간 2개) |
 | 발언 60개씩 호출, 최대 3개 동시, 나쁜 응답이면 반으로 쪼개 재시도 | 긴 입력은 줄이 합쳐져 돌아오는 일이 있고, 나쁜 조각은 그 조각의 교정만 잃음. 시간은 출력 토큰에 비례하므로 독립된 조각은 겹쳐 처리 | 호출이 늘어남. 여럿을 동시에 보내면 구독 호출 한도에 먼저 닿을 수 있음 | `quietclerk/postprocess.py`, 테스트 `test_large_chunk_that_keeps_failing_is_retried_in_halves` |
 | 화자는 `S1`, `S2`…로 두고 이름에는 들은 곳 링크를 붙임 | 화자 분리가 사람을 합치거나 쪼갤 수 있고 이름은 추측 | 이름은 직접 고침 | 위 3절의 turns·4절 |

@@ -6,13 +6,14 @@ import sys
 
 from .. import artifacts, config, procs, store
 from ..backends import InvalidOutput, ModelMissing
-from ..backends.mlx import MLXBackend, QWEN_LANGUAGES, asr_model, stage_models
+from ..backends.mlx import MLXBackend, QWEN_LANGUAGES, asr_model, second_pass_model, stage_models
 from ..executor import Stage, StageFailure, NoSpeech
 from ..language import context_language, fixed_language, job_settings
 from ..backends.quality import QUALITY_VERSION, vocabulary, replacements
 
 log = logging.getLogger('quietclerk')
-# Cohere's decoding rules (verbatim text, model-made word times, 15 s retry pieces); bump with any change to them.
+# Cohere's decoding rules (verbatim text, 15 s retry pieces, and per use: model-made word times for the first
+# transcription, segment rows for the second pass); bump with any change to them.
 COHERE_RULE_VERSION = 1
 
 
@@ -27,6 +28,10 @@ def _params(name, ctx):
     if name == 'diarize' and config.memo_mode(ctx.settings, ctx.job['duration_sec']):
         return {'backend': 'single_speaker', 'rule_version': 1, 'models': {},
                 'duration_sec': ctx.job['duration_sec']}
+    if name == 'second_pass' and second_pass_model(ctx.settings) == 'off':
+        # No model, no language, no word list: nothing that could change the empty file this writes, so the
+        # correction after it is redone only when the second pass is switched on (or back to a model).
+        return {'backend': 'off', 'rule_version': 1, 'models': {}}
     roles = stage_models(name, ctx.settings)
     params = {'backend': 'mlx', 'rule_version': 3,
               'models': {} if name == 'detect_language' and fixed_language(job_settings(ctx)) else
@@ -36,7 +41,8 @@ def _params(name, ctx):
                        'language.default': ctx.settings.get('language.default', 'ko'), 'sampling_rule': 1})
     elif name in ('transcribe', 'second_pass'):
         params['language'] = context_language(ctx)
-        cohere = name == 'transcribe' and asr_model(ctx.settings) == 'cohere-nano'
+        cohere = ((asr_model(ctx.settings) == 'cohere-nano') if name == 'transcribe'
+                  else second_pass_model(ctx.settings) == 'cohere-2')
         # Cohere takes no word list: its text does not change with the terms, so they stay out of its cache key.
         params.update({**({} if cohere else {'vocabulary.terms': vocabulary(ctx.settings)}),
                        'vocabulary.replace': replacements(ctx.settings),
@@ -50,6 +56,11 @@ def _params(name, ctx):
                                       'word_timestamps': True, 'retry_chunk_sec': 15,
                                       'rule_version': COHERE_RULE_VERSION}} if cohere else
                           {'alignment': {'language': QWEN_LANGUAGES[params['language']]}})
+        elif cohere:
+            # A whisper second pass keeps the cache key it had before `second_pass.model` existed.
+            params['cohere'] = {'language': params['language'], 'transcript_mode': 'verbatim',
+                                'word_timestamps': False, 'rows': 'segment', 'retry_chunk_sec': 15,
+                                'rule_version': COHERE_RULE_VERSION}
     return params
 
 
@@ -61,6 +72,9 @@ def _model(name):
             artifacts.write_json(out, {'segments': [
                 {'start': 0.0, 'end': ctx.job['duration_sec'], 'speaker': 'S1'}],
                 'speaker_review': []})
+            return 'not_run'
+        if name == 'second_pass' and params.get('backend') == 'off':
+            artifacts.write_json(out, {'words': [], 'dropped': [], 'status': 'not_run'})
             return 'not_run'
         snapshot = ctx.work / 'run-settings.json'
         snapshot.write_text(json.dumps({**job_settings(ctx), 'model_ids': params['models']}), encoding='utf-8')

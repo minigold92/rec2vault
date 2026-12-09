@@ -34,7 +34,7 @@ from xml.sax.saxutils import escape
 from xml.parsers.expat import ExpatError
 
 LABEL = 'local.quietclerk.serve'
-# Loads (without running) every model the chosen transcription model needs; fails when one is missing.
+# Loads (without running) every model the chosen transcription models need; fails when one is missing.
 VERIFY_MODELS = ('from quietclerk.backends.mlx import MODELS, model_snapshot; from quietclerk.models import selected_repos; '
                  '[model_snapshot(repo) for repo in selected_repos()]')
 LEGACY_LABEL = 'local.rec.pipeline'
@@ -168,7 +168,7 @@ class MacAdapter:
                       'import mlx.core, starlette, uvicorn, yaml, jinja2; import quietclerk.cli'])
 
     def check_models(self, venv, source, settings=None):
-        # `settings` names the installation's settings.toml: the models to fetch follow its `asr.model`.
+        # `settings` names the installation's settings.toml: the models to fetch follow its `asr.model` and `second_pass.model`.
         env = {'env': os.environ | {'QC_SETTINGS': str(settings)}} if settings else {}
         self.command([str(venv / 'bin/python'), '-I', '-m', 'quietclerk.models', 'prefetch'], **env)
         self.command([str(venv / 'bin/python'), '-I', '-c', VERIFY_MODELS], **env)
@@ -791,8 +791,9 @@ def doctor(*, root=None, adapter=None, home=None, agents=None, legacy_labels=())
     rows = list(adapter.machine_info(root).items())
     cache = Path(os.environ.get('HF_HUB_CACHE', Path(os.environ.get('HF_HOME', home / '.cache/huggingface')) / 'hub'))
     from .backends.mlx import MODELS
-    from .models import configured_asr_model, selected_repos
-    chosen = selected_repos(configured_asr_model({'QC_SETTINGS': str(paths.settings)}))
+    from .models import configured_asr_model, configured_second_pass_model, selected_repos
+    chosen_env = {'QC_SETTINGS': str(paths.settings)}
+    chosen = selected_repos(configured_asr_model(chosen_env), configured_second_pass_model(chosen_env))
     for name, repo in MODELS.items():
         snapshots = cache / ('models--' + repo.replace('/', '--')) / 'snapshots'
         try:
@@ -800,7 +801,7 @@ def doctor(*, root=None, adapter=None, home=None, agents=None, legacy_labels=())
             state = 'snapshot present (not load-verified)' if found else 'missing'
         except OSError:
             state = 'unavailable'
-        rows.append((f'model {name}', f'{state}: {snapshots}' + ('' if repo in chosen else ' (not used by the chosen transcription model)')))
+        rows.append((f'model {name}', f'{state}: {snapshots}' + ('' if repo in chosen else ' (not used by the chosen transcription models)')))
     for label in (LABEL, *legacy_services(paths, legacy_labels)):
         try:
             state = 'registered' if adapter.registered(label) else 'not registered'

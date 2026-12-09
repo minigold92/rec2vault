@@ -53,8 +53,8 @@ does the same job with hardware you probably own:
 - **Guarded transcription.** Repeat loops and phrases models invent in silence are cut and listed;
   a word list of your names and terms steers recognition and fixes known mishearings.
 - **Speakers and timestamps.** Local diarization (NVIDIA Nemotron 3) and transcription
-  (Cohere Transcribe 2 Nano with word times, or Qwen3-ASR 1.7B with word alignment; plus a Whisper second
-  pass) on Apple Silicon via MLX.
+  (Cohere Transcribe 2 Nano with word times, or Qwen3-ASR 1.7B with word alignment; plus an optional Cohere Transcribe 2 or
+  Whisper second pass) on Apple Silicon via MLX.
 - **Short, checkable minutes.** Key summary, decisions, open issues and tasks with owner and
   deadline. Every sentence ends with links like `[[#^t12|01:23]]` to the transcript line it came
   from, so you can check it in seconds. Owners, deadlines and numbers are then checked against those
@@ -150,11 +150,29 @@ character error against the Samsung and CLOVA transcripts of those meetings (ave
 | Cohere Transcribe 2 Nano (default) | 13.7 / 17.0 % | 1 (6 words) | 80 s | 0.57 GB |
 | Qwen3-ASR + aligner (`qwen3`) | 17.0 / 19.3 % | 0 | 383 s | 3.74 GB |
 
-Nano cannot take a word list: with it, the word list reaches only the second pass and the correction.
+Nano cannot take a word list: with it, the word list reaches only the correction (and the second pass, when you turn it on).
+
+**Second pass** (setting `second_pass.model`, same section; **off by default**). The second pass never becomes the transcript; it is
+a second reading the correction looks at. It is off because Nano got more accurate: a second reading gains within
+1 point of character error, and leaving it off saves about 2 minutes and 2.6 GB per meeting. Choose `cohere-2` (accuracy first) or
+`whisper` (the earlier way) to turn it on. **After updating from 0.0.15 or earlier, an installation whose `settings.toml` has no
+`second_pass.model` has the second pass off.** On the same four meetings: how often a place where it differs from the first
+transcript (Nano) was a real error, and the time for the four (against the Samsung and CLOVA transcripts, not ground truth):
+
+| Model | Differences that are real errors, CLOVA / Samsung | Time for the four | Download |
+|---|---|---|---|
+| Cohere Transcribe 2 (`cohere-2`) | 0.70 / 0.68 | 130 s (measured with word times on) | 2.57 GB |
+| Whisper large-v3 turbo (`whisper`) | 0.39 / 0.41 | about 12 min | 1.61 GB |
+
+With Cohere Transcribe 2 attached as the reference, the correction had a lower character error than the correction
+without a reference in all 4 of 4 pairs (two 5-minute clips × two transcripts; −0.1 to −1.0 points); with Whisper in 2 of 4.
+**That Codex experiment was one run per condition**, so the sample is small and inside the noise of the pseudo ground
+truth: a direction, not a proof. Cohere Transcribe 2 takes no word list and keeps 30-second rows instead of word times.
+Language detection uses Whisper whichever second pass you choose, so the Whisper model is always downloaded.
 
 ## Requirements
 
-- **An Apple Silicon Mac** that stays on and logged in (16 GB tested). About 2.4 GB of disk for models (5.6 GB if you choose Qwen3).
+- **An Apple Silicon Mac** that stays on and logged in (16 GB tested). About 2.4 GB of disk for models (5.0 GB if you turn on the Cohere 2 second pass, 5.6 GB if you choose Qwen3, 8.1 GB with both).
 - **Homebrew** with `uv` and `ffmpeg`: `brew install uv ffmpeg`
 - **A summary engine:** [Codex CLI](https://github.com/openai/codex) (tested daily) or
   [Claude Code](https://docs.anthropic.com/en/docs/claude-code), logged in with your subscription.
@@ -221,7 +239,7 @@ rm -rf ~/QuietClerk "$HOME/Library/Application Support/QuietClerk"
 
 The [Releases](https://github.com/minigold92/quietclerk/releases) page has a menu bar app that
 **installs the engine on first open**, without Terminal or Homebrew. Choose **Agree and install engine**:
-it checks Apple Silicon, macOS 14+, an internet connection and enough free disk (engine ~2GB + models ~2.4GB, ~5.6GB with Qwen3),
+it checks Apple Silicon, macOS 14+, an internet connection and enough free disk (engine ~2GB + models ~2.4GB; ~5.0GB with the Cohere 2 second pass, ~5.6GB with Qwen3),
 shows installation stages/model completions and elapsed time, then opens the setup wizard.
 The engine starts at login and keeps running after you quit the app. An existing CLI installation
 is reused, not replaced. App-owned engines follow the bundled engine version/dependency lock using
@@ -392,7 +410,7 @@ Pieces of this exist elsewhere; this combination did not turn up in a search on 
 
 ## License
 
-MIT for this code. The models keep their own licenses: Cohere Transcribe 2 Nano (Apache-2.0),
+MIT for this code. The models keep their own licenses: Cohere Transcribe 2 and its Nano variant (Apache-2.0),
 Qwen3-ASR and Qwen3-ForcedAligner (Apache-2.0), NVIDIA Nemotron 3 Diarization (OpenMDW-1.1), Whisper (MIT).
 
 Samsung and Galaxy are trademarks of Samsung Electronics. This project is not affiliated with any

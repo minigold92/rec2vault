@@ -17,7 +17,7 @@ from quietclerk.stages import models
 from quietclerk.transcript import artifact_rows, turns, window_text
 
 
-QWEN = {'asr.model': 'qwen3'}
+QWEN = {'asr.model': 'qwen3', 'second_pass.model': 'whisper'}   # the earlier models; Cohere's are in test_asr_model_choice.py and test_second_pass_model.py
 
 
 def words(texts):
@@ -88,7 +88,7 @@ def test_replacement_multiword_preserves_all_timestamps():
 @pytest.mark.parametrize('stage', ['transcribe', 'second_pass'])
 def test_vocabulary_and_replacements_invalidate_stage_cache(tmp_path, monkeypatch, stage):
     monkeypatch.setattr(models, '_identities', lambda roles: {r: 'model@' + 'a' * 40 for r in roles})
-    ctx = SimpleNamespace(settings={'language.mode': 'ko', 'asr.model': 'qwen3'}, job={'language_override': None}, paths={})
+    ctx = SimpleNamespace(settings={'language.mode': 'ko', **QWEN}, job={'language_override': None}, paths={})
     first = models._params(stage, ctx)
     out, part = tmp_path / 'asr.json', tmp_path / 'asr.json.part'
     part.write_text('[]')
@@ -136,7 +136,7 @@ def test_legacy_and_current_artifacts_are_read_only_compatible(tmp_path, envelop
 
 def fake_models(monkeypatch, text, *, seconds=10, capped=False):
     calls = {'qwen': [], 'whisper': []}
-    backend = mlx.MLXBackend(QWEN)   # these tests drive the Qwen3 path; Cohere's are in test_asr_model_choice.py
+    backend = mlx.MLXBackend(QWEN)   # these tests drive the Qwen3 and whisper paths
     monkeypatch.setattr(mlx, 'read_audio', lambda wav: ([.1] * (seconds * 16000), 16000))
     monkeypatch.setattr(backend, '_model', lambda role: role)
     monkeypatch.setattr(backend, '_silence_check', lambda *args: lambda a, b: False)
