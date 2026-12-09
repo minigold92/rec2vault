@@ -32,18 +32,29 @@ jobs:
           c=$(sed -n 's/^version = "\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -1)
           echo "tag=$v package.json=$a tauri.conf.json=$b Cargo.toml=$c"
           [ "$v" = "$a" ] && [ "$v" = "$b" ] && [ "$v" = "$c" ]
+      # Release page text: docs/releases/<version>.md (first line "# Title" becomes the release title),
+      # written for users. Without that file the CHANGELOG section is used as before.
       - name: Read this version's release notes
         id: notes
         uses: actions/github-script@v7
         with:
-          result-encoding: string
           script: |
             const fs = require('fs');
             const version = context.ref.replace('refs/tags/v', '');
+            const file = `docs/releases/${version}.md`;
+            if (fs.existsSync(file)) {
+              const text = fs.readFileSync(file, 'utf8').trim();
+              const first = text.split('\n')[0];
+              if (!first.startsWith('# ')) throw new Error(`${file} must start with "# Title"`);
+              core.setOutput('title', `QuietClerk ${version} · ${first.slice(2).trim()}`);
+              core.setOutput('body', text.slice(first.length).trim());
+              return;
+            }
             const sections = fs.readFileSync('CHANGELOG.md', 'utf8').split(/^## /m).slice(1);
             const section = sections.find(s => s.split('\n')[0].trim() === version);
             if (!section) throw new Error(`Missing CHANGELOG section: ${version}`);
-            return section.slice(section.indexOf('\n') + 1).trim();
+            core.setOutput('title', `QuietClerk v${version}`);
+            core.setOutput('body', section.slice(section.indexOf('\n') + 1).trim());
       # hdiutil on hosted macOS runners sometimes fails with "Resource busy" (v0.0.4, 2026-11-11).
       # The build fails before any release is created, so one retry of the same step is safe.
       - id: build
@@ -56,8 +67,8 @@ jobs:
         with:
           projectPath: app
           tagName: ${{ github.ref_name }}
-          releaseName: QuietClerk ${{ github.ref_name }}
-          releaseBody: ${{ steps.notes.outputs.result }}
+          releaseName: ${{ steps.notes.outputs.title }}
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           includeUpdaterJson: true
@@ -71,8 +82,8 @@ jobs:
         with:
           projectPath: app
           tagName: ${{ github.ref_name }}
-          releaseName: QuietClerk ${{ github.ref_name }}
-          releaseBody: ${{ steps.notes.outputs.result }}
+          releaseName: ${{ steps.notes.outputs.title }}
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           includeUpdaterJson: true

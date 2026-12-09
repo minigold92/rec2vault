@@ -80,6 +80,11 @@ the app icon set: `cd app && npx tauri icon src-tauri/icons/app-icon.svg -o /tmp
 For release builds only, CI uses the two updater signing secrets and creates signed update artifacts.
 Keep Cargo, npm, Tauri and CHANGELOG versions aligned before pushing a `v*` tag.
 
+Each release also gets a user-facing page text in `docs/releases/<version>.md`: the first line is
+`# Short title` (the release is named "QuietClerk <version> · <title>"), then what changed for the user
+with measured numbers, how to update, and what to know, in Korean and then English. Keep setting keys,
+error strings and internals in CHANGELOG, not there. Without the file, the release uses the CHANGELOG section.
+
 To exercise the real models on an Apple Silicon Mac, process a demo recording into a throwaway root:
 
 ```sh
