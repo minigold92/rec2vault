@@ -18,8 +18,7 @@ const NAV = [
   ['backlog', '/backlog', 'backlog', '기존 녹음', 'Older recordings'],
   ['settings', '/settings', 'settings', '설정', 'Settings'],
 ];
-const WIZARD = [['환경 점검', 'Check Mac'], ['모델 받기', 'Models'], ['회의록 위치', 'Notes folder'],
-  ['요약 엔진', 'Summary engine'], ['폰 연결', 'Phone'], ['시험', 'Test run']];
+const WIZARD = [['시작', 'Start'], ['요약 엔진', 'Summary engine'], ['폰 연결', 'Phone'], ['시험 녹음', 'Test run']];
 // Screens that live under a menu entry.
 const PARENT = {note: 'notes', migrate: 'settings'};
 
@@ -178,7 +177,7 @@ export function mountShell(screen, {wizardStep} = {}) {
       replace(slots.stepper, WIZARD.map(([ko, en], index) => {
         const n = index + 1;
         return h('li', {class: n < wizardStep ? 'done' : n === wizardStep ? 'now' : '', 'aria-current': n === wizardStep ? 'step' : null},
-          h('span', {class: 'n'}, `${n}/6`), h('span', {class: 's'}, L(ko, en)),
+          h('span', {class: 'n'}, `${n}/${WIZARD.length}`), h('span', {class: 's'}, L(ko, en)),
           h('span', {class: 'sr-only'}, n === wizardStep ? L('지금', 'current') : ''));
       }));
     } else {

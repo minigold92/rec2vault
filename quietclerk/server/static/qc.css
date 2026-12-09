@@ -258,6 +258,7 @@ textarea.input{padding-block:8px}
 .check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--pen);flex:none}
 .check.inline{align-items:center}
 .check.inline input{margin:0}
+.check.consent{padding:var(--s3);border:1.5px solid var(--pen);border-radius:var(--r);background:var(--pen-tint)}
 .switch{display:inline-flex;align-items:center;gap:var(--s3);cursor:pointer;font-weight:700;color:var(--ink)}
 .switch input{appearance:none;width:44px;height:26px;border-radius:var(--pill);background:var(--line);border:1.5px solid var(--ink);position:relative;cursor:pointer;flex:none;transition:background var(--dur)}
 .switch input::after{content:"";position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:50%;background:#fff;border:1.5px solid var(--ink);transition:transform var(--dur) var(--ease)}
@@ -289,7 +290,7 @@ textarea.input{padding-block:8px}
 .wiz{max-width:880px;margin:0 auto;padding:var(--s5) var(--s5) var(--s7);display:flex;flex-direction:column;gap:var(--s5)}
 .wiz-top{display:flex;align-items:center;gap:var(--s4)}
 .wiz-top .brand{margin-right:auto}
-.stepper{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;counter-reset:st}
+.stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;counter-reset:st}
 .stepper li{display:flex;flex-direction:column;gap:6px;font-size:var(--f-xs);font-weight:700;color:var(--muted)}
 .stepper li::before{content:"";height:6px;border-radius:3px;background:var(--line)}
 .stepper li.done::before{background:var(--ink)}
@@ -364,8 +365,9 @@ textarea.input{padding-block:8px}
 .note-side{display:flex;flex-direction:column;gap:var(--s4)}
 .player-card{position:sticky;top:var(--s4);z-index:3;box-shadow:0 8px 20px -14px rgba(30,31,28,.35)}
 .tabs{display:flex;gap:var(--s2);border-bottom:1.5px solid var(--line)}
-.tabs a{padding:8px 4px;margin-bottom:-1.5px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none;font-weight:700}
-.tabs a[aria-current="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+.tabs a,.tabs button{padding:8px 4px;margin-bottom:-1.5px;border-bottom:3px solid transparent;color:var(--muted);text-decoration:none;font-weight:700}
+.tabs button{font:inherit;font-weight:700;background:none;border:0;border-bottom:3px solid transparent;padding-inline:var(--s3);min-height:var(--ctl);cursor:pointer}
+.tabs a[aria-current="true"],.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
 
 .stickybar{position:sticky;bottom:12px;z-index:5}
 

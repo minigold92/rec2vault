@@ -19,7 +19,7 @@
 | Replacement rows (empty, half-filled, one wrong spelling with two corrections, identical rows, removed rows) | an empty row is ignored; a half-filled row is judged once it is left and then blocks Save; a clashing pair is marked at once, is not part of the change and blocks Save; an identical pair goes once; the body is `[{from, to}]` | test_word_list_replacement_rows |
 | Word list read from the server or settings.toml with markup, bidi / zero-width / NUL characters, a 5000-character entry, `constructor`, or no word list keys at all | text nodes only (no element, no script), the remove button is named with the entry; entries the engine would refuse are marked `!` and block saving the list; a missing key is an empty list | test_word_list_text_is_inert, test_word_list_without_engines_or_keys |
 | PUT /api/settings refusing the word list (the real server's answers: control character, 41 characters, 201 entries, conflicting pair, wrong shape) | the field shows the reason in the display language (an answer with no sentence of ours: as the server wrote it) and the status code; the draft stays; editing the list clears the stale line | test_word_list_server_errors_are_shown_in_words |
-| `vocabulary` in `providers.consent` (box in settings, checkbox in setup step 4) | off when an engine is turned on, in the request only after the tick, never for an engine without the transcript (box off, with the reason); the sentence says what yes and no do | test_word_list_consent_box_in_settings, test_setup_step_4_has_the_word_list_checkbox, test_every_consent_field_the_server_accepts_is_named_on_every_screen |
+| `vocabulary` in `providers.consent` (box in settings, checkbox in the engine card's Advanced fold in setup step 2) | off when an engine is turned on, in the request only after the tick, never for an engine without the transcript (box off, with the reason); the sentence says what yes and no do | test_word_list_consent_box_in_settings, test_setup_step_2_has_the_word_list_checkbox, test_every_consent_field_the_server_accepts_is_named_on_every_screen |
 | Review codes and sent fields on the minutes screen (`asr_dropped`, `speaker_review`, `unsupported_owner` / `_deadline` / `_number`, `weak_citation`; an unknown code, tags as a code, 37 reasons; `vocabulary` and an unknown name in `sent_fields`) | every code the engine writes has a Korean and an English sentence that means what render.py writes into the note; an unknown code is shown as text; six chips at most, the engine's own flags first and the rest counted; field names by name, never "undefined" | test_review_reasons_have_sentences_in_both_languages, test_many_review_reasons_keep_the_engines_flags_in_view, test_sent_fields_name_the_word_list |
 | Search text typed or restored from the address (`?q=`): empty, one character, spaces around or inside, `대 출` (two characters), 100 / 101 characters, control and zero-width characters, markup | the rule of `search.query` (2..100 characters without spaces counted, no Unicode "other" characters): nothing outside it is ever sent, and the box says why; a valid text is asked for after a 300 ms pause (at once on Enter), once, and only the newest answer is shown | test_search_waits_for_a_pause_and_needs_two_characters, test_search_box_sends_exactly_what_the_engine_accepts, test_search_text_comes_back_from_the_address |
 | GET /api/search answers with markup, `javascript:` or quote-carrying job and line ids, bidi / NUL characters, a 5000-character title, missing fields, a wrong `total`, non-objects among the items | text nodes only (hits in `<mark>`), controls removed, lengths bounded; links are only `/notes/<id>` with `#t<n>` or `#sum` (a bad line id adds no anchor); items without a job id are dropped; a wrong total ends the list | test_search_result_text_is_inert, test_search_answers_the_screens_read_match_the_schema |
@@ -40,7 +40,7 @@ and land in settings.toml. Verification level: assumed answers in a fake DOM plu
 against `quietclerk serve` on a temporary root holding the two demo meetings, docs/examples) covered search ("대출", "ride pass", a third synthetic meeting for
 "more"), the dialog and shortcuts, and saving every new setting into settings.toml; no real recording and no samples/ file was used.
 
-The word list tests (settings, setup step 4, minutes) run the real front-end modules in node the same way. Where it is cheap the answers they
+The word list tests (settings, the engine card's fold in setup step 2, minutes) run the real front-end modules in node the same way. Where it is cheap the answers they
 read are real: the 400 bodies come from PUT /api/settings on the real app, the minutes page data and GET /api/jobs/{id} from the real app, the
 review codes from render.components, and the entry rule is compared with backends/quality.py. Verification level of these tests: assumed
 answers in a fake DOM (no browser, no running engine). They use typed text, not recordings, so no samples/ file is involved.
@@ -63,10 +63,12 @@ from starlette.testclient import TestClient
 from quietclerk import artifacts, backfill, config, notes, render, store
 from quietclerk.bootstrap_file import read_bootstrap
 from quietclerk.serve import Runtime
-from quietclerk.server import SCREENS, STATIC, create_app
+from quietclerk.server import SCREENS, SETUP_MOVED, STATIC, create_app
 
+# Every address a screen request can name. The wizard has four steps; /setup/5 and /setup/6 are the old six-step wizard's last two.
 SCREEN_PATHS = ['/home', '/jobs', '/notes', '/notes/some-job', '/backlog', '/settings', '/migrate',
                 *(f'/setup/{n}' for n in range(1, 7))]
+PAGE_PATHS = [path for path in SCREEN_PATHS if path not in [f'/setup/{n}' for n in SETUP_MOVED]]
 SCHEMA = json.loads((Path(__file__).parents[1] / 'quietclerk/server/schema.json').read_text())
 
 
@@ -216,8 +218,8 @@ def test_screens_are_one_fixed_shell_without_inline_code(api):
     client, runtime, base = api
     login(client, runtime, base)
     job_id, _ = minutes(runtime)
-    for path in [*(p for p in SCREEN_PATHS if p != '/notes/some-job'), f'/notes/{job_id}']:
-        response = client.get(path)
+    for path in [*(p for p in PAGE_PATHS if p != '/notes/some-job'), f'/notes/{job_id}']:
+        response = client.get(path, follow_redirects=False)
         html = response.text
         assert response.status_code == 200, path
         assert response.headers['content-security-policy'] == ("default-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -230,6 +232,26 @@ def test_screens_are_one_fixed_shell_without_inline_code(api):
         assert not re.search(r'(?:src|href)\s*=\s*"(?:https?:)?//', html) and 'http://' not in html.replace('http://www.w3.org', '')
         assert 'qc-data' not in html or path.startswith('/notes/')
     assert client.get('/setup/7').status_code == 404 and client.get('/setup/0').status_code == 404
+
+
+@pytest.mark.parametrize('old, new', [(5, 3), (6, 4)])
+def test_the_old_setup_addresses_lead_to_the_new_steps(api, old, new):
+    client, runtime, base = api
+    assert SETUP_MOVED == {5: 3, 6: 4}
+    client.cookies.clear()   # without a session it is the same data-free redirect as for every screen
+    response = client.get(f'/setup/{old}', follow_redirects=False)
+    assert response.status_code == 303 and response.headers['location'] == '/' and response.content == b''
+    login(client, runtime, base)
+    moved = client.get(f'/setup/{old}', follow_redirects=False)
+    assert moved.status_code == 303 and moved.headers['location'] == f'/setup/{new}' and moved.content == b''
+    assert moved.headers['cache-control'] == 'no-store' and "default-src 'self'" in moved.headers['content-security-policy']
+    assert client.get(f'/setup/{old}?later=5', follow_redirects=False).headers['location'] == f'/setup/{new}?later=5'   # the query goes along
+    page = client.get(moved.headers['location'])
+    assert page.status_code == 200 and f'data-screen="setup-{new}"' in page.text
+    for step in range(1, 5):   # the four steps themselves are pages, not redirects
+        shell = client.get(f'/setup/{step}', follow_redirects=False)
+        assert shell.status_code == 200 and f'data-screen="setup-{step}"' in shell.text, step
+    assert client.get('/setup/0').status_code == 404 and client.get('/setup/7').status_code == 404
 
 
 def test_language_attribute_follows_the_ui_language_setting(api):
@@ -753,8 +775,8 @@ def test_settings_engine_version_and_unknown_fallback(harness, lang, version, me
     assert ('앱 버전은 Mac 메뉴 막대' if lang == 'ko' else 'Find the app version') in seen['text']
 
 
-# ---- the word list (settings), its consent box (settings and setup step 4), the review codes and sent fields (minutes)
-# These run the real settings, setup-engines and note modules in node like the update tests above. What the server says
+# ---- the word list (settings), its consent box (settings and the engine card's Advanced fold in setup step 2), the review codes and sent fields (minutes)
+# These run the real settings, setup-engines (engine-connect, engine-advanced) and note modules in node like the update tests above. What the server says
 # (the 400 bodies, the note payload, the review codes) is taken from the real server and render.py inside the same test.
 
 WORD_TERMS = ['OpenShift', 'GPU']
@@ -785,7 +807,7 @@ WORDS = {
            'server_chars': '40자까지, 제어문자 없이 적어 주세요.', 'server_many': '최대 200개까지 둘 수 있어요.',
            'server_conflict': '같은 틀린 표기에 바른 표기가 둘이에요. 하나만 남겨 주세요.',
            'yes': '교정·분류·요약 때 단어장도 함께 보내요.', 'no': '단어장 없이 교정해요.',
-           'needs': '먼저 설치 마법사 4단계에서 이 엔진에 대화록을 보내도록 허용해야 해요.', 'no_engine': '켜 둔 요약 엔진이 없어요.',
+           'needs': '먼저 설치 마법사 2단계에서 이 엔진에 대화록을 보내도록 허용해야 해요.', 'no_engine': '켜 둔 요약 엔진이 없어요.',
            'sends': '보낼 것: {}', 'nothing': '없음', 'names': ['대화록', '파일 이름', '프로젝트 목록', '단어장'], 'join': '·',
            'used': '쓰는 단계: 교정·분류·요약', 'wiz_name': '단어장',
            'wiz': '동의하면 교정할 때 단어장도 함께 보내 이름·용어를 맞춰 줘요. 동의하지 않으면 단어장 없이 교정해요. 지금 단어장에 2개가 있어요. 단어장 보기',
@@ -804,7 +826,7 @@ WORDS = {
            'server_chars': 'Up to 40 characters, with no control characters.', 'server_many': 'At most 200 entries are allowed.',
            'server_conflict': 'A wrong spelling has two different corrections. Keep one.',
            'yes': 'The word list is sent along when correcting, classifying and summarising.', 'no': 'Corrects without the word list.',
-           'needs': 'First allow the transcript for this engine in setup step 4.', 'no_engine': 'No summary engine is on.',
+           'needs': 'First allow the transcript for this engine in setup step 2.', 'no_engine': 'No summary engine is on.',
            'sends': 'Sends: {}', 'nothing': 'nothing', 'names': ['transcript', 'file name', 'project list', 'word list'], 'join': ', ',
            'used': 'Used in: correct, classify, summarize', 'wiz_name': 'Word list',
            'wiz': 'If you agree, the word list goes along when correcting, so names and terms come out right. If not, the text is corrected without it. The word list has 2 now. Open the word list',
@@ -997,7 +1019,7 @@ def test_word_list_without_engines_or_keys(harness, lang):
     seen = run_ui(harness, 'vocabMissing', lang=lang, settings=settings)
     words = seen['words']
     assert words['terms'] == [] and words['listHidden'] and words['count'] == '0 / 200' and seen['rows'] == []
-    assert t['no_engine'] in seen['consent'] and seen['links'] == ['/setup/4']
+    assert t['no_engine'] in seen['consent'] and seen['links'] == ['/setup/2']
     assert seen['body'] == [{'vocabulary.terms': ['책마루']}]   # the key that was missing is created; the other one is left alone
 
 
@@ -1025,7 +1047,7 @@ def test_word_list_text_is_inert(harness, lang):
 
 @needs_node
 @pytest.mark.parametrize('lang', ['ko', 'en'])
-def test_setup_step_4_has_the_word_list_checkbox(harness, lang):
+def test_setup_step_2_has_the_word_list_checkbox(harness, lang):
     t = WORDS[lang]
     only_codex = WORD_CONSENT['codex']
     seen = run_ui(harness, 'wizardConsent', lang=lang, providers=WORD_ENGINES[:2],
@@ -1048,7 +1070,7 @@ def test_every_consent_field_the_server_accepts_is_named_on_every_screen():
     fields = SCHEMA['$defs']['ProviderConsent']['additionalProperties']['items']['enum']
     assert fields == WORD_FIELDS
     tables = {'screens/settings.js': 'const FIELD_NAMES', 'screens/note.js': 'const FIELD =', 'screens/setup-phone.js': 'const FIELD_NAME',
-              'screens/setup-engines.js': 'const FIELDS'}
+              'lib/engine-advanced.js': 'const FIELDS'}
     for path, anchor in tables.items():
         source = (STATIC / path).read_text()
         lines = []
@@ -2190,9 +2212,9 @@ const scenarios = {
     return seen;
   },
 
-  // Setup step 4: the fourth checkbox, off when an engine is first turned on, and what it says.
+  // Setup step 2 (the engine card's Advanced fold): the fourth checkbox, off when an engine is first turned on, and what it says.
   async wizardConsent({lang, settings, providers}) {
-    const w = await boot({lang, screen: 'setup', wizardStep: 4, first: BODIES.current});
+    const w = await boot({lang, screen: 'setup', wizardStep: 2, first: BODIES.current});
     let saved = {...settings};
     const answer = () => reply(200, {effective: saved, file: {}, environment_keys: [], restart_required: false});
     routes['GET /api/settings'] = answer;

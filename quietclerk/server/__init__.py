@@ -52,6 +52,8 @@ STATIC = Path(__file__).with_name('static')
 TEMPLATES = Path(__file__).with_name('templates')
 STATIC_TYPES = {'.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml'}
 SCREENS = re.compile(r'/(?:home|jobs|notes|backlog|settings|migrate|setup/[1-6])|/notes/[^/]+')
+SETUP_STEPS = 4
+SETUP_MOVED = {5: 3, 6: 4}   # the last two addresses of the old six-step wizard: phone and test recording are now steps 3 and 4
 ARTIFACT_LIMIT = 16 << 20
 CITATION = re.compile(r'\[(t\d+(?:\s*,\s*t\d+)*)\]')
 SECTION_KIND = {'핵심 요약': 'summary', 'Key summary': 'summary', '할 일': 'tasks', '합의·할 일': 'tasks',
@@ -502,7 +504,10 @@ def create_app(runtime=None, *, start_runtime=True, sync_factory=integrations.Sy
 
     async def setup_screen(request):
         step = request.path_params['step']
-        return page(f'setup-{step}') if 1 <= step <= 6 else Response(status_code=404)
+        if step in SETUP_MOVED:
+            query = request.url.query
+            return RedirectResponse(f'/setup/{SETUP_MOVED[step]}' + (f'?{query}' if query else ''), 303)
+        return page(f'setup-{step}') if 1 <= step <= SETUP_STEPS else Response(status_code=404)
 
     async def note_screen(request):
         job_id = request.path_params['job_id']

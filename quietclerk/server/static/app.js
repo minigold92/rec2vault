@@ -17,7 +17,7 @@ const SCREENS = {
 
 async function main() {
   const screen = document.body.dataset.screen || 'home';
-  const wizard = /^setup-([1-6])$/.exec(screen);
+  const wizard = /^setup-([1-4])$/.exec(screen);
   const step = wizard ? Number(wizard[1]) : 0;
   const shell = mountShell(wizard ? 'setup' : screen, {wizardStep: step});
   setTitle('QuietClerk', 'QuietClerk');
