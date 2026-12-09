@@ -45,6 +45,7 @@ from . import integrations
 from .. import overrides
 from .auth import Auth, COOKIE
 from .settings import LockedSetting, save
+from .setup_models import ModelDownloads
 
 CSP = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 BOOTSTRAP_HTML = '<!doctype html><meta charset="utf-8"><title>QuietClerk</title><script src="/bootstrap.js" defer></script><p id="bootstrap-status">QuietClerk</p>'
@@ -428,6 +429,7 @@ def create_app(runtime=None, *, start_runtime=True, sync_factory=integrations.Sy
     idempotency_lock = asyncio.Lock()
     migration_task = []   # the last consented migration request, so a screen can see how it ended
     titles = {}           # (job_id, run_id) -> meeting title, for the job lists
+    models = ModelDownloads(runtime.submit)
 
     def migration_api(con, method, data):
         """GET: read-only preview + whether this output vault is migrated. POST {consent: true}: run the
@@ -707,11 +709,19 @@ def create_app(runtime=None, *, start_runtime=True, sync_factory=integrations.Sy
                     return Response(status_code=202)
                 if path == '/api/setup/checks' and method == 'GET':
                     return JSONResponse(integrations.checks(settings.root))
+                if path == '/api/setup/models' and method == 'GET':
+                    return JSONResponse(models.snapshot(settings))
+                if path == '/api/setup/models/download' and method == 'POST':
+                    payload, code = models.start(settings)
+                    return JSONResponse(payload, code)
                 if path == '/api/setup/vaults' and method == 'GET':
                     return JSONResponse({'items': integrations.vaults()})
                 if path == '/api/providers' and method == 'GET':
                     return JSONResponse({'items': integrations.provider_status(settings, provider_registry)})
                 if path.startswith('/api/providers/') and method == 'POST':
+                    if path.endswith('/login'):
+                        payload, code = integrations.login_provider(settings, request.path_params['name'], provider_registry)
+                        return JSONResponse(payload, code)
                     return JSONResponse(integrations.check_provider(settings, request.path_params['name'], provider_registry, runtime.notify,
                                                                     lambda: runtime.settings))
                 if path == '/api/sync/pairing' and method == 'GET':
@@ -805,6 +815,8 @@ def create_app(runtime=None, *, start_runtime=True, sync_factory=integrations.Sy
         ('/api/settings', ['GET', 'PUT']), ('/api/backlog', ['GET']), ('/api/backlog/request', ['POST']),
         ('/api/pause', ['POST']), ('/api/resume', ['POST']), ('/api/scan', ['POST']),
         ('/api/setup/checks', ['GET']), ('/api/setup/vaults', ['GET']), ('/api/providers', ['GET']),
+        ('/api/setup/models', ['GET']), ('/api/setup/models/download', ['POST']),
+        ('/api/providers/{name}/login', ['POST']),
         ('/api/providers/{name}/check', ['POST']), ('/api/sync/pairing', ['GET']),
         ('/api/sync/pairing/approve', ['POST']), ('/api/sync/folder', ['GET']), ('/api/notes/migration', ['GET', 'POST'])):
         routes.append(Route(path, api, methods=methods))

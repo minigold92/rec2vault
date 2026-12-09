@@ -3,14 +3,16 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
+import tempfile
 from dataclasses import asdict
 from contextlib import closing
 from pathlib import Path
 
 from .. import backfill, providers, store, syncthing, tool_checks
-from ..providers import decoy
+from ..providers import cli, decoy
 
 
 class Syncthing:
@@ -108,6 +110,46 @@ def provider_status(settings, registry=providers.registry):
         items.append({'name': name, **asdict(status), 'endpoint_class': provider.endpoint_class(),
                       'tool_check': tool_checks.recorded(settings.root, name, *seen) if seen else None})
     return items
+
+
+# omp's isolated profiles have no login-state probe; opening a picker would leave setup waiting forever.
+LOGIN_ARGS = {'codex': ('login',), 'claude': ()}
+
+
+def _open_login_terminal(exe, args, env):
+    folder = Path(tempfile.mkdtemp(prefix='quietclerk-login-'))
+    script = folder / 'Login.command'
+    try:
+        # LaunchServices opens a file, never an interpolated AppleScript. The private script
+        # unlinks itself before launch; quote the absolute CLI path and each fixed argument.
+        script.write_text('#!/bin/sh\n/bin/rm -f -- "$0"\n/bin/rmdir -- "${0%/*}"\ncd /\n'
+                          + ''.join(f'export {key}={shlex.quote(value)}\n' for key, value in env.items())
+                          + f'exec {shlex.join([exe, *args])}\n', encoding='utf-8')
+        script.chmod(0o700)
+        subprocess.run(['/usr/bin/open', '-b', 'com.apple.Terminal', str(script)], check=True, timeout=10,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+def login_provider(settings, name, registry):
+    if name not in registry(settings.snapshot()):
+        raise KeyError(name)
+    if name not in LOGIN_ARGS:
+        return {'reason': 'no_login'}, 400
+    if platform.system() != 'Darwin':
+        return {'reason': 'terminal_failed'}, 500
+    exe = cli.resolved_executable(name)
+    if exe is None:
+        return {'reason': 'not_installed'}, 409
+    args = LOGIN_ARGS[name]
+    env = cli.environment()
+    try:
+        _open_login_terminal(exe, args, {key: env[key] for key in ('PATH', 'CODEX_HOME') if key in env})
+    except (OSError, subprocess.SubprocessError):
+        return {'reason': 'terminal_failed'}, 500
+    return {'opened': True, 'command': ' '.join((name, *args))}, 202
 
 
 def check_provider(settings, name, registry=providers.registry, notify=None, latest=None):

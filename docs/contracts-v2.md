@@ -543,13 +543,19 @@ class Provider(Protocol):
 | `POST /api/pause`, `/resume`, `/scan` | — | 204 |
 | `GET /api/events` | SSE | 상태 변화 |
 | `GET /api/setup/checks` | — | 칩·메모리·디스크·ffmpeg·uv 상태와 해결법 |
-| `GET /api/setup/models`, `POST /api/setup/models/download` | — | 모델별 상태·크기·진행률 / 202, 이어받기, 공간 부족 409 |
+| `GET /api/setup/models` | — | 200 `{items:[{role,repo,present,bytes}], missing_bytes, download:{state,done_bytes,total_bytes,error}}` |
+| `POST /api/setup/models/download` | — | 202 `{state:"running"}` / 409 `{reason:"disk_low",need_bytes,free_bytes}` |
 | `GET /api/setup/vaults` | — | Obsidian 볼트 후보(Obsidian 설정 파일의 볼트 목록), 경로 존재 여부 |
 | `GET /api/providers`, `POST /api/providers/{name}/check` | — | 설치·로그인·버전·tool_block·endpoint_class·`tool_check`(그 정확한 버전의 미끼 시험 기록 `{version,checked_at,passed,reason,events,source}` 또는 `null`, 8.5절) / 시험 호출 결과(가상 텍스트, 동의 범위 안에서만; 미확인 Codex 버전이면 미끼 시험 결과 `tool_check` 포함) |
+| `POST /api/providers/{name}/login` | 본문 사용 안 함 | 202 `{opened:true,command}` / 404(모르는 이름) / 400 `{reason:"no_login"}` / 409 `{reason:"not_installed"}` / 500 `{reason:"terminal_failed"}` |
 | `GET /api/sync/pairing`, `POST /api/sync/pairing/approve` | `{device_id}` | Mac 장치 ID·QR 데이터·연결 요청 목록 / 승인 |
 | `GET /api/sync/folder` | — | 받는 폴더 공유 상태(요청 보냄·수락 대기·연결됨), 폰에 있는 녹음 수(S1 결과 후). 주 `inbox`의 상태에 `extra: [{path, exists, state, folder_id, …}]`(추가 폴더마다 같은 필드와 이 Mac에 폴더가 있는지)를 더한다. `/api/status.sync`는 Syncthing에 닿지 못하면 `{state: "unavailable", extra: [{path, exists}]}` |
 
 같은 요청을 두 번 보내도 상태가 한 번만 바뀐다(처리 요청은 이미 `queued`면 204).
+
+- 모델은 현재 `asr.model`·`second_pass.model`과 공통 화자 분리·언어 감지에 필요한 고정 리비전만 표시한다. `present`는 설치 도구와 같은 로컬 스냅샷 확인을 쓰고, `bytes`는 모델 크기의 보수적 예상값이다. `missing_bytes`는 아직 없는 모델의 예상 크기 합이다. 상태 조회는 네트워크에 연결하지 않는다.
+- 모델 받기는 요청 당시 설정으로 한 번만 예약되고, 이미 받거나 차례를 기다리는 동안 중복 요청은 같은 202를 돌려준다. 다운로드는 녹음 처리와 겹치지 않도록 실행자에서 작업 사이에 한다. 허브 캐시가 있는 디스크에 모델 예상 크기와 2GB 작업 여유 공간이 필요하다. `download.state`는 `idle|running|done|failed`, 바이트 진행률은 근사치이며 `error`는 실패 시 현재 화면 언어로 표시할 문장(그 외 `null`)이다.
+- 로그인 열기는 `codex login`, `claude`만 지원한다. Claude Code 터미널이 열리면 `/login`을 입력한다. Ollama와 로그인 상태를 확인할 수 없는 omp는 `no_login`이다. 엔진 상태 점검과 같은 실행 파일을 macOS 터미널에서 실행하며, 요청 본문에서 명령·경로·인자를 받지 않는다. 202는 터미널 열기 요청이 성공했다는 뜻이다. 로그인 완료 여부는 `/api/providers`에서 확인한다.
 
 ### 9.3 보존과 삭제
 

@@ -83,10 +83,27 @@ def download_sizes(asr_model=None, second_pass=None):
     return sizes
 
 
-def prefetch(*, app_progress=False, asr_model=None, second_pass=None):
+def cache_root():
     os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
-    from huggingface_hub import snapshot_download
     from huggingface_hub.constants import HF_HUB_CACHE
+
+    return Path(HF_HUB_CACHE)
+
+
+def cache_free(cache):
+    while not cache.exists():
+        cache = cache.parent
+    return shutil.disk_usage(cache).free
+
+
+def fetch_snapshot(repo, **kwargs):
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(repo, revision=MODEL_REVISIONS[repo], **kwargs)
+
+
+def prefetch(*, app_progress=False, asr_model=None, second_pass=None):
+    cache = cache_root()
 
     asr_model = asr_model or configured_asr_model()
     second_pass = second_pass or configured_second_pass_model()
@@ -94,10 +111,7 @@ def prefetch(*, app_progress=False, asr_model=None, second_pass=None):
     sizes = download_sizes(asr_model, second_pass)
     missing = full_model_bytes(asr_model, second_pass) if sizes is None else sum(sizes.values())
     required = missing + WORKING_BYTES
-    cache = Path(HF_HUB_CACHE)
-    while not cache.exists():
-        cache = cache.parent
-    free = shutil.disk_usage(cache).free
+    free = cache_free(cache)
     if free < required:
         ko = f'모델 설치에 필요 {required / 1e9:.2f} GB, 남은 {free / 1e9:.2f} GB'
         en = f'Model installation requires {required / 1e9:.2f} GB, available {free / 1e9:.2f} GB'
@@ -114,7 +128,7 @@ def prefetch(*, app_progress=False, asr_model=None, second_pass=None):
         else:
             print('already present' if cached else 'fetching', repo, flush=True)
         if not cached:
-            snapshot_download(repo, revision=MODEL_REVISIONS[repo])
+            fetch_snapshot(repo)
         if app_progress:
             print(json.dumps({'ko': f'모델 {index}/{len(repos)} 완료: {repo}',
                               'en': f'Model {index}/{len(repos)} complete: {repo}'}), flush=True)

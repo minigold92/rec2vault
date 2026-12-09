@@ -37,6 +37,11 @@ def executable(name):
     return None
 
 
+def resolved_executable(name):
+    found = executable(name)
+    return os.path.realpath(found) if found else None
+
+
 def file_identity(path, fresh=False):
     """SHA-256 of an executable. Cached on (path, size, mtime, ctime, inode): changing the content moves ctime,
     which a user-level process cannot set back. `fresh` always reads the file (the check right before a call)."""
@@ -94,10 +99,9 @@ class CLI:
     def status(self):
         self.seen = None
         try:
-            found = executable(self.name)
-            if not found:
+            exe = resolved_executable(self.name)   # version, login and later calls all use this one file
+            if not exe:
                 raise NotInstalled(self.name)
-            exe = os.path.realpath(found)   # version, login and later calls all use this one file
             with tempfile.TemporaryDirectory() as cwd:
                 result = self.run(['--version'], cwd=cwd, exe=exe)
                 match = VERSION.search(result.stdout)
