@@ -410,7 +410,7 @@ def test_without_model_routes_the_second_pass_points_to_the_terminal_command(set
 
 CHECKS = valid('Checks', {'chip': 'Apple M2', 'supported': True, 'memory_bytes': 16 * GB, 'disk_free_bytes': 63 * GB,
                           'ffmpeg': {'installed': True, 'remedy': 'brew install ffmpeg'}, 'uv': {'installed': True, 'remedy': 'brew install uv'}})
-VAULTS = valid('Vaults', {'items': [{'path': '/Users/me/Sync', 'exists': True}, {'path': '/Users/me/Gone', 'exists': False}]})['items']
+VAULTS = valid('Vaults', {'items': [{'path': '/home/me/Sync', 'exists': True}, {'path': '/home/me/Gone', 'exists': False}]})['items']
 MODELS = {'missing': int(2.4 * GB), 'total': int(2.4 * GB)}
 PREFETCH = 'python -m quietclerk.models prefetch'
 
@@ -430,7 +430,7 @@ def test_setup_1_folds_a_passing_check_and_starts_the_models_once(setup_harness,
     assert first['next']['disabled'] is False and first['why'] is None
     # the recommended vault is chosen, with a notes folder inside it; the vault that is gone cannot be chosen
     assert first['radios'] == [{'checked': True, 'disabled': False}, {'checked': False, 'disabled': True}, {'checked': False, 'disabled': False}]
-    assert first['example'].startswith('/Users/me/Sync/회의록/')
+    assert first['example'].startswith('/home/me/Sync/회의록/')
     # it ends: ready, no bar, and the polling stops
     assert seen['later']['bar'] is False and seen['later']['posts'] == 1 and ('받아쓰기 모델이 준비돼 있어요' if ko else 'Transcription models are ready') in seen['later']['models']
     assert seen['moreModelReadsAfterDone'] == 0
@@ -500,7 +500,7 @@ def test_models_are_not_asked_about_once_the_screen_is_left(setup_harness):
 @pytest.mark.parametrize('refuse', [None, answer(400, error='a notes folder must not be inside the data folder: /x', field='output')])
 def test_setup_1_saves_the_folder_before_the_next_step(setup_harness, refuse):
     seen = run_ui(setup_harness, 'startNext', lang='ko', settings=values('ko'), checks=CHECKS, vaults=VAULTS, refuse=refuse)
-    assert seen['enabled'] and seen['puts'] == [{'output': '/Users/me/Sync/회의록'}]
+    assert seen['enabled'] and seen['puts'] == [{'output': '/home/me/Sync/회의록'}]
     if refuse:
         assert seen['nav'] == [] and '이 폴더로 정할 수 없어요' in seen['error']   # stays here with the engine's reason
     else:

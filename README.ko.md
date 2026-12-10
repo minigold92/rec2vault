@@ -74,7 +74,7 @@ AI 녹음기는 전용 기기에 클라우드 받아쓰기와 월 분량 요금�
   <tr>
     <td width="33%"><img src="docs/assets/ko-home.png" alt="홈: 엔진·폰·요약 엔진·디스크 상태와 지금 처리 중인 녹음"></td>
     <td width="33%"><img src="docs/assets/ko-jobs.png" alt="작업: 녹음별 상태와 건너뛰거나 실패한 이유"></td>
-    <td width="33%"><img src="docs/assets/ko-setup-4.png" alt="설정 4단계: 요약 엔진, 순서, 받는 글자 범위 선택"></td>
+    <td width="33%"><img src="docs/assets/ko-setup-engine.png" alt="설정 2단계: 동의 체크 하나와 버튼 하나로 요약 엔진 연결"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>홈</b> · 지금 무슨 일이 일어나는지</sub></td>
@@ -180,8 +180,8 @@ deploy/install.sh                 # ~/QuietClerk 생성, 모델 내려받기, �
 deploy/setup.sh open              # 브라우저로 설정 화면 열기
 ```
 
-설정 화면은 여섯 단계입니다. 이 Mac 점검, 모델 내려받기, 회의록 폴더(볼트 안) 고르기, 엔진과 보낼
-범위 고르기, 폰 연결, 시험 녹음. 그다음 폰으로 5분 이상 녹음하고 저장하세요.
+설정 화면은 네 단계입니다. 시작(이 Mac 점검, 볼트 안 회의록 폴더 고르기, 없는 모델은 뒤에서 받기),
+요약 엔진 연결(동의 체크 하나와 버튼 하나, Codex·Claude 로그인 창도 열어 줌), 폰 연결, 시험 녹음. 그다음 폰으로 5분 이상 녹음하고 저장하세요.
 
 <details>
 <summary><b>폰을 직접 연결할 때</b></summary>

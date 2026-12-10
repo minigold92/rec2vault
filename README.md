@@ -80,7 +80,7 @@ does the same job with hardware you probably own:
   <tr>
     <td width="33%"><img src="docs/assets/en-home.png" alt="Home: engine, phone, summary engine and disk status, what is processing now"></td>
     <td width="33%"><img src="docs/assets/en-jobs.png" alt="Jobs: each recording's state and the reason for any skip or failure"></td>
-    <td width="33%"><img src="docs/assets/en-setup-4.png" alt="Setup step 4: choose engines, their order and exactly what text they receive"></td>
+    <td width="33%"><img src="docs/assets/en-setup-engine.png" alt="Setup step 2: one consent box and one button connect a summary engine"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Home</b> · what is happening now</sub></td>
@@ -192,8 +192,9 @@ deploy/install.sh                 # creates ~/QuietClerk, downloads models, star
 deploy/setup.sh open              # opens the setup screens in your browser
 ```
 
-The setup screens walk through six steps: check this Mac, download models, choose the notes folder
-(inside your vault), choose engines and what they may receive, connect the phone, and a test
+The setup screens walk through four steps: start (checks this Mac, picks the notes folder inside
+your vault and fetches any missing model in the background), connect a summary engine (one consent
+box and one button; it opens the Codex or Claude sign-in for you), connect the phone, and a test
 recording. Then record five minutes or more on the phone and save.
 
 <details>

@@ -267,7 +267,7 @@ textarea.input{padding-block:8px}
 .switch input:disabled{opacity:.55;cursor:not-allowed}
 .option{display:flex;gap:var(--s3);align-items:flex-start;padding:var(--s4);border:1.5px solid var(--line);border-radius:var(--r);background:var(--surface);cursor:pointer}
 .option:has(input:checked){border-color:var(--ink);box-shadow:3px 3px 0 var(--ink)}
-.option input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--pen);flex:none}
+.option > input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--pen);flex:none}
 .option b{color:var(--ink);display:block}
 .option .help{display:block;font-size:var(--f-sm);color:var(--muted)}
 

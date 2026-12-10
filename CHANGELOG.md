@@ -1,5 +1,25 @@
 # Changelog / 변경 기록
 
+## 0.0.17
+
+### 한국어
+
+- 설정 마법사가 여섯 단계에서 네 단계(시작 · 요약 엔진 · 폰 연결 · 시험 녹음)가 됐습니다. '시작'에서 이 Mac 점검은 통과하면 한 줄로 접히고, 회의록 폴더를 고르며, 지금 설정에 필요한 모델이 없으면 뒤에서 받기 시작합니다(기다리지 않고 다음으로 갈 수 있음). 예전 주소 `/setup/5`·`/setup/6`은 새 3·4단계로 넘어갑니다.
+- 요약 엔진 연결은 카드 하나입니다. 로그인된 엔진을 하나 추천하고, 동의 체크(대화록·파일 이름·프로젝트 목록을 그 엔진에 보냄, 음성은 보내지 않음)와 '연결하고 확인' 버튼 한 번으로 저장·시험 호출까지 합니다. 로그인이 필요하면 'Codex 로그인 열기'가 이 Mac의 터미널에서 `codex login`(Claude는 `claude`)을 엽니다. 엔진별 상태·순서·보낼 항목·로컬 전용은 '고급'에 그대로 있습니다. 같은 카드가 설정과 (쓸 수 있는 엔진이 없을 때) 홈에도 나옵니다.
+- 폰 연결은 지금 할 단계만 크게 보이고, 끝난 단계는 한 줄로 접히며, Mac이 폴더를 받으면 다음 단계가 저절로 열립니다.
+- 설정이 '기본'과 '고급' 탭으로 나뉩니다. 기본은 회의록 폴더, 언어, 요약 엔진, 빠르기와 정확도, 폰, 업데이트입니다. 고급은 이전 설정 화면 그대로입니다.
+- 새 '빠르기와 정확도'는 세 설정을 한 번에 바꿉니다. 빠르게 = 2차 받아쓰기 끔 + Codex 빠르게(구독 사용량 약 2.5배), 균형(기본) = 2차 끔 + Codex 보통, 정확하게 = Cohere 2 2차 받아쓰기(모델 2.6GB 추가) + Codex 보통. 세 경우 모두 교정 조각 3개 동시. 직접 바꾼 값은 '직접 설정'으로 표시됩니다.
+- 새 API: `POST /api/providers/{name}/login`(Codex·Claude만, 정해진 명령만 실행), `GET /api/setup/models`, `POST /api/setup/models/download`(한 번에 하나, 처리 중인 녹음 뒤에 차례로, 작업 여유 2GB 확인).
+
+### English
+
+- The setup wizard goes from six steps to four (start, summary engine, phone, test recording). On start the Mac check folds to one line when it passes, you pick the notes folder, and any model the current settings need but this Mac lacks starts downloading in the background (you can move on meanwhile). Old addresses `/setup/5` and `/setup/6` redirect to the new steps 3 and 4.
+- Connecting a summary engine is one card: it recommends one signed-in engine, and one consent box (the transcript, file name and project list go to that engine, audio never does) plus one "Connect and check" button save and run the test call. If sign-in is needed, "Open Codex sign-in" opens `codex login` (`claude` for Claude) in Terminal on this Mac. Per-engine status, order, fields and local-only stay under Advanced. The same card appears in Settings and on Home when no engine is usable.
+- The phone step shows only the current step large, folds finished ones to a line, and opens the next step by itself once the Mac receives the folder.
+- Settings has Basic and Advanced tabs. Basic: notes folder, language, summary engine, speed and accuracy, phone, updates. Advanced is the previous Settings screen unchanged.
+- New Speed and accuracy sets three settings at once: Fast = second pass off + Codex fast (about 2.5x subscription usage), Balanced (default) = second pass off + Codex standard, Accurate = Cohere 2 second pass (2.6 GB more models) + Codex standard; all send 3 correction chunks at once. Values changed by hand show as Custom.
+- New API: `POST /api/providers/{name}/login` (Codex and Claude only, fixed commands), `GET /api/setup/models`, `POST /api/setup/models/download` (one at a time, queued behind recordings being processed, 2 GB working space checked).
+
 ## 0.0.16
 
 ### 한국어
